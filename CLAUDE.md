@@ -20,9 +20,11 @@ The owner is building this project to **learn the ML/AI parts** and to put it on
 ## Current status
 
 - [x] Sprint 0: environment and project setup
-- [~] Sprint 1: PDF ingestion. Code and tests are done. Still needed: validation against a real RHP, and the
-  OCR test, which needs Tesseract installed.
-- [ ] Sprint 2: financial extraction
+- [x] Sprint 1: PDF ingestion. Validated on the BLS Polymers RHP (538 pages, all with a text layer). The OCR path
+  is untested on real scans until Tesseract is installed.
+- [ ] Sprint 2: financial extraction (next). The restated statements in that RHP are **borderless**
+  (for example the P&L on printed page 328, in INR lacs), so `find_tables` misses them. Parse them from word positions
+  (`page.get_text("words")`) instead.
 
 Update this checklist when a sprint's deliverable works.
 

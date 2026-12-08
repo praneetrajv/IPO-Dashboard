@@ -53,7 +53,7 @@ curl.exe "http://localhost:8000/api/v1/documents/1/tables?page_number=220"
 | Sprint | Scope | Status |
 |---|---|---|
 | 0 | Environment and project setup | ✅ |
-| 1 | PDF ingestion | 🔧 built, awaiting real-RHP validation |
+| 1 | PDF ingestion | ✅ |
 | 2 | Financial extraction | |
 | 3 | Financial analysis | |
 | 4 | Custom ML models | |
