@@ -1,0 +1,36 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: ipo-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ipo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ipo_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-ipo_intelligence}
+    ports:
+      # 5433 on the host: a local PostgreSQL install already uses 5432.
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ipo -d ipo_intelligence"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Optional: run the API in a container (`docker compose --profile full up`).
+  # Day to day, run it locally from backend/.venv instead: simpler for GPU/ML work on Windows.
+  backend:
+    profiles: ["full"]
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ipo}:${POSTGRES_PASSWORD:-ipo_dev_password}@db:5432/${POSTGRES_DB:-ipo_intelligence}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

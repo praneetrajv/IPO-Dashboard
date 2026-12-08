@@ -1,0 +1,39 @@
+# IPO Intelligence: notes for AI coding assistants
+
+The full specification is in [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md). Read the sections relevant to the current task
+before changing code. Section 23 lists the development rules, and they apply to every change.
+
+## Who builds what (learning project)
+
+The owner is building this project to **learn the ML/AI parts** and to put it on their resume.
+
+- **Infrastructure, backend, ingestion, financial engine, frontend**: the assistant can implement these, explaining
+  key decisions as it goes.
+- **Custom ML models** (risk classifier, anomaly detector, embedding fine-tuning, any training code under
+  `ml_training/` or `backend/app/ml/`): **the owner writes the model code.** The assistant teaches the concepts,
+  proposes the plan and the file layout, writes scaffolding with `TODO` markers, data loaders or test harnesses when
+  asked, reviews the owner's code and explains bugs. It does not write the model architecture, training loop or
+  evaluation logic unless the owner explicitly asks for it.
+- **RAG and LLM orchestration**: built together. The owner writes the core pieces, and the assistant explains
+  them and fills in the plumbing.
+
+## Current status
+
+- [x] Sprint 0: environment and project setup
+- [ ] Sprint 1: PDF ingestion (next)
+
+Update this checklist when a sprint's deliverable works.
+
+## Running locally (Windows)
+
+- Database: `docker compose up -d db`. This runs PostgreSQL 17 + pgvector on **host port 5433**, because a local
+  PostgreSQL 15 already uses 5432.
+- Backend: `cd backend; .venv\Scripts\activate; uvicorn app.main:app --reload` → http://localhost:8000/docs
+- Frontend: `cd frontend; npm run dev` → http://localhost:5173 (proxies `/api` to the backend)
+- Tests: `cd backend; .venv\Scripts\python -m pytest`
+
+## Conventions
+
+- Configuration comes from the repo-root `.env` (template: `.env.example`) through `backend/app/config.py`.
+- API routes live under `/api/v1`, with one router module per area in `backend/app/api/v1/`.
+- Never commit `.env`, documents in `documents/`, datasets, or model weights.
