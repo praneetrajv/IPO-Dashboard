@@ -21,6 +21,7 @@ docker compose up -d db
 cd backend
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\alembic upgrade head
 .venv\Scripts\python -m uvicorn app.main:app --reload
 ```
 
@@ -35,12 +36,24 @@ npm run dev
 Open http://localhost:5173. The status page should show the API, PostgreSQL and pgvector as green.
 API docs are at http://localhost:8000/docs.
 
+For OCR of scanned pages, install Tesseract (`winget install UB-Mannheim.TesseractOCR`). It is detected
+automatically at its default install path, or you can set `TESSERACT_CMD` in `.env`.
+
+### Try ingestion
+
+```powershell
+curl.exe -F "file=@documents\raw\your_rhp.pdf" -F document_type=RHP http://localhost:8000/api/v1/documents/upload
+curl.exe http://localhost:8000/api/v1/documents/1/status
+curl.exe "http://localhost:8000/api/v1/documents/1/pages/214?by=printed"
+curl.exe "http://localhost:8000/api/v1/documents/1/tables?page_number=220"
+```
+
 ## Progress
 
 | Sprint | Scope | Status |
 |---|---|---|
 | 0 | Environment and project setup | ✅ |
-| 1 | PDF ingestion | ⏳ next |
+| 1 | PDF ingestion | 🔧 built, awaiting real-RHP validation |
 | 2 | Financial extraction | |
 | 3 | Financial analysis | |
 | 4 | Custom ML models | |

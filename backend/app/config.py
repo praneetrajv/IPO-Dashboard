@@ -15,6 +15,16 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://ipo:ipo_dev_password@localhost:5433/ipo_intelligence"
     cors_origins: list[str] = ["http://localhost:5173"]
 
+    # Document ingestion
+    documents_dir: Path = REPO_ROOT / "documents" / "raw"
+    max_upload_mb: int = 150  # large RHPs run to 40-80 MB
+    # A page with fewer characters than this in its text layer is treated as scanned and sent to OCR.
+    ocr_min_chars: int = 50
+    ocr_dpi: int = 300
+    ocr_language: str = "eng"
+    # Full path to tesseract.exe if it is not on PATH, e.g. C:/Program Files/Tesseract-OCR/tesseract.exe
+    tesseract_cmd: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

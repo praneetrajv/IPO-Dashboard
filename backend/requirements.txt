@@ -6,3 +6,7 @@ psycopg[binary]==3.2.*
 alembic==1.14.*
 httpx==0.28.*
 pytest==8.3.*
+python-multipart==0.0.*
+pymupdf==1.25.*
+pytesseract==0.3.*
+pillow==11.*

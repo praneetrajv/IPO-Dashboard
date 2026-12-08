@@ -20,7 +20,9 @@ The owner is building this project to **learn the ML/AI parts** and to put it on
 ## Current status
 
 - [x] Sprint 0: environment and project setup
-- [ ] Sprint 1: PDF ingestion (next)
+- [~] Sprint 1: PDF ingestion. Code and tests are done. Still needed: validation against a real RHP, and the
+  OCR test, which needs Tesseract installed.
+- [ ] Sprint 2: financial extraction
 
 Update this checklist when a sprint's deliverable works.
 
@@ -30,7 +32,19 @@ Update this checklist when a sprint's deliverable works.
   PostgreSQL 15 already uses 5432.
 - Backend: `cd backend; .venv\Scripts\activate; uvicorn app.main:app --reload` → http://localhost:8000/docs
 - Frontend: `cd frontend; npm run dev` → http://localhost:5173 (proxies `/api` to the backend)
-- Tests: `cd backend; .venv\Scripts\python -m pytest`
+- Tests: `cd backend; .venv\Scripts\python -m pytest`. They use a separate `ipo_intelligence_test` database
+  that is created automatically.
+- Migrations: change `app/database/models.py`, then
+  `.venv\Scripts\alembic revision --autogenerate -m "..."`, review the file it generates, and run
+  `.venv\Scripts\alembic upgrade head`.
+
+## Ingestion pipeline (Sprint 1)
+
+`POST /api/v1/documents/upload` streams the file to `documents/raw/<sha256>.pdf` and returns 202. A background task
+then runs `ingestion/document_processor.process_document`. For each page it reads the text layer (PyMuPDF). If the
+page has fewer than `OCR_MIN_CHARS` characters and contains images, it runs Tesseract OCR. It detects the printed
+page label and extracts ruled tables (`page.find_tables`). Two page numbers are stored for every page:
+`pdf_page_index` (physical, 0-based) and `printed_page_label` (the number printed on the page).
 
 ## Conventions
 
