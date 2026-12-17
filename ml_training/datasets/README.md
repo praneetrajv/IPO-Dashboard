@@ -37,6 +37,8 @@ relying on a few of them (pricing pressure, no firm contracts), so the type was 
 - `competition`: rivals only.
 - `financial`: customers who have bought but do not pay.
 - `industry`: demand in the whole market or economy.
+- `operational` also covers relying on one main product, service or subsidiary: that is the company's own weakness.
+- `financial` also covers remarks by the auditors.
 
 ### Labelling guidelines (write your own rules down as you go)
 
@@ -55,10 +57,10 @@ relying on a few of them (pricing pressure, no firm contracts), so the type was 
 
 | label | BLS Polymers | Carlsberg India | Jio Platforms | Lenskart | Oravel (OYO) | total |
 |---|---|---|---|---|---|---|
-| operational | 19 | 13 | 9 | 27 | 18 | 86 |
+| operational | 20 | 14 | 9 | 27 | 19 | 89 |
 | legal_regulatory | 12 | 15 | 11 | 12 | 22 | 72 |
 | financial | 17 | 9 | 11 | 10 | 15 | 62 |
-| industry | 9 | 8 | 4 | 8 | 8 | 37 |
+| industry | 8 | 7 | 4 | 8 | 7 | 34 |
 | promoter_related | 11 | 3 | 6 | 2 | 6 | 28 |
 | technology | 1 | 1 | 5 | 2 | 10 | 19 |
 | supply_chain | 3 | 6 | 2 | 3 | 1 | 15 |

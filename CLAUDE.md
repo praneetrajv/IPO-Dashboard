@@ -23,8 +23,12 @@ The owner is building this project to **learn the ML/AI parts** and to put it on
 - [x] Sprint 1: PDF ingestion. Validated on the BLS Polymers RHP (538 pages, all with a text layer). The OCR path
   is untested on real scans until Tesseract is installed.
 - [x] Sprint 2: financial statement extraction. Tested on five RHPs (BLS Polymers, Jio, Carlsberg India, OYO/Oravel,
-  Lenskart). The only failed checks are mistakes printed in the BLS and Lenskart summaries. Not built yet: IPO details (issue size, price band), human verification of
-  values, and the LLM fallback for pages that cannot be parsed.
+  Lenskart). The only failed checks are mistakes printed in the BLS and Lenskart summaries. Not built yet: human
+  verification of values, and the LLM fallback for pages that cannot be parsed.
+- [x] IPO money: offer size and planned uses, shown in the dashboard ("Where the IPO money goes"). Tested on the same
+  five RHPs. Not built yet: price band, lot size, selling shareholders by name.
+- [x] IPO checklist: the owner's evaluation framework applied to each RHP, shown in the dashboard. Tested on the same
+  five RHPs. Not built yet: reading peer multiples, customer shares, contingent liabilities and past share prices.
 - [x] Sprint 3: financial analysis. PAT margin, PAT growth, ROE and current ratio match the auditor-certified KPIs in
   the BLS RHP (printed p. 143). Not built, because the inputs are not extracted yet: P/E, P/B, EV/EBITDA (issue
   price), payable days (trade payables), promoter shareholding changes.
@@ -89,6 +93,27 @@ Rules that later code must respect:
   at the top of the file. Observations are descriptive: anomaly scoring and severity belong to the owner's model.
 - Company-printed KPIs often use other definitions. BLS counts lease liabilities as debt, adds back only the
   interest part of finance costs in EBITDA, and divides ROCE by closing (not average) capital.
+
+## Where the IPO money goes
+
+`GET /documents/{id}/offer?issue_price=` and `POST /documents/{id}/offer/extract` (for documents processed before this
+existed). Code in `app/offer/`.
+
+- `parser.py` reads the cover page table (fresh issue, offer for sale) and the table of uses in "Objects of the Offer".
+- `proceeds.py` sorts uses into categories by keyword and works out the split. Pure functions, computed on request.
+- RHPs are filed before the price is fixed, so many amounts are printed as "[●]". They stay null with a reason. A price
+  only ever comes from the user; it is not stored, and every amount that depends on it has `source: "calculated"`.
+- Fresh issue money goes to the company. Offer for sale money goes to the selling shareholders. The page states this as
+  a fact and does not rate it.
+
+## IPO checklist
+
+`GET /documents/{id}/checklist?issue_price=`. Code in `app/evaluation/`; rules and their sources in
+[docs/EVALUATION_FRAMEWORK.md](docs/EVALUATION_FRAMEWORK.md).
+
+- `checklist.py` holds the rules as pure functions, with the thresholds at the top. `facts.py` collects the inputs.
+- No overall score and no advice to apply or not. A missing fact is `not_available` or `needs_price`, never a pass.
+- Checks the code cannot make are `check_yourself`, with the page to open.
 
 ## Conventions
 

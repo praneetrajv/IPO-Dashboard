@@ -171,3 +171,46 @@ class FinancialCheck(Base):
     expected: Mapped[Decimal] = mapped_column(Numeric(24, 6))  # in the unit printed on the page
     actual: Mapped[Decimal] = mapped_column(Numeric(24, 6))
     metric_names: Mapped[list] = mapped_column(JSONB)
+
+
+class OfferDetails(Base):
+    """Size of the IPO as printed on the cover. Amounts are None where the RHP prints "[●]" (price not fixed yet)."""
+
+    __tablename__ = "offer_details"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), unique=True, index=True)
+    has_fresh_issue: Mapped[bool] = mapped_column(Boolean)  # new shares: the company receives the money
+    fresh_shares: Mapped[int | None] = mapped_column(BigInteger)
+    fresh_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 6))
+    fresh_unit: Mapped[str | None] = mapped_column(String(16))
+    fresh_crore: Mapped[Decimal | None] = mapped_column(Numeric(24, 8))
+    has_offer_for_sale: Mapped[bool] = mapped_column(Boolean)  # existing shareholders sell and receive the money
+    sale_shares: Mapped[int | None] = mapped_column(BigInteger)
+    sale_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 6))
+    sale_unit: Mapped[str | None] = mapped_column(String(16))
+    sale_crore: Mapped[Decimal | None] = mapped_column(Numeric(24, 8))
+    source_page_index: Mapped[int] = mapped_column(Integer)
+
+    uses: Mapped[list["OfferUse"]] = relationship(
+        back_populates="offer", cascade="all, delete-orphan", order_by="OfferUse.position"
+    )
+
+
+class OfferUse(Base):
+    """One planned use of the fresh issue money, from "Objects of the Offer"."""
+
+    __tablename__ = "offer_uses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offer_details.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    description: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(32))  # see app/offer/proceeds.py
+    raw_text: Mapped[str] = mapped_column(String(64))  # as printed, e.g. "25,125.00(1)" or "[●]"
+    original_value: Mapped[Decimal | None] = mapped_column(Numeric(24, 6))
+    original_unit: Mapped[str | None] = mapped_column(String(16))
+    normalized_crore: Mapped[Decimal | None] = mapped_column(Numeric(24, 8))
+    source_page_index: Mapped[int] = mapped_column(Integer)
+
+    offer: Mapped[OfferDetails] = relationship(back_populates="uses")

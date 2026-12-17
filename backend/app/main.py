@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import logging
 
-from app.api.v1 import documents, financials, health
+from app.api.v1 import checklist, documents, financials, health, offer
 from app.config import get_settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -23,3 +23,5 @@ app.add_middleware(
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(documents.router, prefix="/api/v1")
 app.include_router(financials.router, prefix="/api/v1")
+app.include_router(offer.router, prefix="/api/v1")
+app.include_router(checklist.router, prefix="/api/v1")

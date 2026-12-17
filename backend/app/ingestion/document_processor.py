@@ -15,6 +15,7 @@ from app.financial.extractor import extract_financials
 from app.ingestion import ocr
 from app.ingestion.pdf_parser import detect_printed_page_label, extract_text, page_has_images
 from app.ingestion.table_extractor import EXTRACTOR_NAME, extract_tables
+from app.offer.extractor import extract_offer
 
 logger = logging.getLogger(__name__)
 
@@ -47,13 +48,14 @@ def extract_page(page: fitz.Page) -> DocumentPage:
     )
 
 
-def _extract_financials(db: Session, document: Document, pdf: fitz.Document) -> None:
-    """Text and tables stay usable if statement parsing fails, so a failure here is logged, not raised."""
-    try:
-        with db.begin_nested():
-            extract_financials(db, document, pdf)
-    except Exception:
-        logger.exception("Financial extraction failed for document %s", document.id)
+def _extract_facts(db: Session, document: Document, pdf: fitz.Document) -> None:
+    """Text and tables stay usable if one of these fails, so a failure is logged, not raised."""
+    for extract in (extract_financials, extract_offer):
+        try:
+            with db.begin_nested():
+                extract(db, document, pdf)
+        except Exception:
+            logger.exception("%s failed for document %s", extract.__name__, document.id)
 
 
 def process_document(document_id: int, session_factory: Callable[[], Session] = SessionLocal) -> None:
@@ -101,7 +103,7 @@ def process_document(document_id: int, session_factory: Callable[[], Session] = 
                         db.commit()
 
                 db.flush()
-                _extract_financials(db, document, pdf)
+                _extract_facts(db, document, pdf)
 
             document.processing_status = ProcessingStatus.COMPLETED
         except Exception as exc:

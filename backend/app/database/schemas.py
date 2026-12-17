@@ -167,3 +167,39 @@ class AnalysisOut(BaseModel):
     periods: list[str]  # newest first
     trends: list[TrendOut]
     observations: list[ObservationOut]
+
+
+class ProceedsSliceOut(BaseModel):
+    category: str
+    description: str
+    amount_crore: float | None
+    percent: float | None  # of the whole offer
+    source: str  # printed | calculated | not_stated
+    page_number: int  # 1-based physical page
+    printed_page_label: str | None
+
+
+class OfferOut(BaseModel):
+    document_id: int
+    fresh_shares: int | None
+    sale_shares: int | None
+    has_fresh_issue: bool
+    has_offer_for_sale: bool
+    fresh_crore: float | None
+    sale_crore: float | None
+    total_crore: float | None
+    issue_price: float | None  # the price sent by the caller, never read from the RHP
+    needs_price: bool  # an issue price would fill in the missing amounts
+    reason: str | None  # why the total is null
+    slices: list[ProceedsSliceOut]
+
+
+class ChecklistItemOut(BaseModel):
+    name: str
+    section: str
+    title: str
+    status: str  # meets | watch | outside | needs_price | not_available | check_yourself
+    finding: str
+    rule: str
+    page_number: int | None
+    printed_page_label: str | None
