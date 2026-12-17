@@ -36,6 +36,7 @@ def detect_unit(text: str) -> str | None:
 
 def parse_amount(token: str) -> Decimal | None:
     """'(1,234.50)' -> -1234.50, '-' -> 0 (a printed dash means nil). None if the token is not an amount."""
+    token = token.rstrip("*#^$@")  # footnote marks, e.g. "8.69*" for "not annualised"
     if token in NIL_TOKENS:
         return Decimal(0)
     match = _AMOUNT_RE.match(token)

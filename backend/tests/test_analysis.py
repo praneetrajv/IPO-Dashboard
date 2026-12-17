@@ -116,6 +116,14 @@ def test_missing_metric_is_named_and_never_treated_as_zero():
     assert result.reason == "non_current_borrowings is not available for FY2026"
 
 
+def test_equity_falls_back_to_assets_minus_liabilities():
+    """Some companies print no total equity line. Only printed totals are used, never an assumed zero."""
+    printed = fy(2026)
+    not_printed = fy(2026, drop=("total_equity",), total_assets=1300, total_liabilities=800)
+    assert ratio("debt_to_equity", "FY2026", not_printed).value == ratio("debt_to_equity", "FY2026", printed).value
+    assert ratio("debt_to_equity", "FY2026", fy(2026, drop=("total_equity",))).value is None
+
+
 def test_first_year_has_no_growth_or_average():
     for name in ("revenue_growth", "return_on_equity"):
         assert ratio(name, "FY2026", fy(2026)).value is None

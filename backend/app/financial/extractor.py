@@ -17,7 +17,7 @@ from app.database.models import (
 from app.financial.metrics import RULES, is_per_share, map_metrics
 from app.financial.normalizer import NORMALIZED_UNIT, PER_SHARE_UNIT, to_crore
 from app.financial.statement_parser import parse_statements
-from app.financial.validator import MetricKey, metric_statuses, validate
+from app.financial.validator import MetricKey, metric_statuses, tax_printed_as_deduction, validate
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +59,7 @@ def extract_financials(db: Session, document: Document, pdf: fitz.Document) -> E
 
     for statement in parsed:
         mapped = map_metrics(statement)
+        tax_sign = -1 if tax_printed_as_deduction(mapped) else 1
         missing = [rule.name for rule in RULES[statement.statement_type] if rule.name not in mapped]
         if missing:
             result.missing_metrics[f"{statement.source_kind} {statement.statement_type}"] = missing
@@ -80,6 +81,8 @@ def extract_financials(db: Session, document: Document, pdf: fitz.Document) -> E
                 cell = row.cells[period]
                 per_share = is_per_share(name)
                 crore = None if per_share else to_crore(cell.value, statement.unit)
+                if name == "tax_expense" and crore is not None:
+                    crore *= tax_sign  # normalized: a cost is positive. The printed sign stays in original_value.
                 key = MetricKey(
                     statement.statement_type, statement.source_kind, statement.consolidation, period, name
                 )

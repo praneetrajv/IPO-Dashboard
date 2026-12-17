@@ -45,10 +45,29 @@ relying on a few of them (pricing pressure, no firm contracts), so the type was 
 - Label what the statement *is about*, not how serious it sounds.
 - Label the cause, not the result. Nearly every risk ends by harming "our financial condition"; that alone does not
   make it `financial`.
-- Leave the label empty for risks about buying or holding the shares (listing delays, bids, investor taxes, share price)
-  and for general disclaimers. Leave these rows out of training.
-- Aim for at least **30–50 examples per category** before training anything. Expect `technology`,
-  `competition` and `supply_chain` to be rare (1, 1 and 3 in the first RHP). Note the class counts, because they decide how you handle class imbalance later.
+- Leave the label empty for risks about buying or holding the shares (listing delays, bids, investor taxes, share price),
+  how the IPO money will be used, and general disclaimers. Leave these rows out of training.
+- Aim for at least **30–50 examples per category** before training anything.
+
+### What is in it
+
+426 risks from five RHPs (2026-12-17). All but one label are Claude's so far.
+
+| label | BLS Polymers | Carlsberg India | Jio Platforms | Lenskart | Oravel (OYO) | total |
+|---|---|---|---|---|---|---|
+| operational | 19 | 13 | 9 | 27 | 18 | 86 |
+| legal_regulatory | 12 | 15 | 11 | 12 | 22 | 72 |
+| financial | 17 | 9 | 11 | 10 | 15 | 62 |
+| industry | 9 | 8 | 4 | 8 | 8 | 37 |
+| promoter_related | 11 | 3 | 6 | 2 | 6 | 28 |
+| technology | 1 | 1 | 5 | 2 | 10 | 19 |
+| supply_chain | 3 | 6 | 2 | 3 | 1 | 15 |
+| customer | 5 | 2 | 1 | 2 | 4 | 14 |
+| competition | 1 | 1 | 1 | 2 | 1 | 6 |
+| *(empty)* | 14 | 18 | 15 | 20 | 20 | 87 |
+
+`competition`, `customer`, `supply_chain` and `technology` are still below 30. Companies print only one or two
+competition risks each, so more RHPs alone will not fill that category quickly.
 
 ### Splitting (important)
 

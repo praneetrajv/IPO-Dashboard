@@ -14,7 +14,7 @@ from app.config import REPO_ROOT
 from app.financial.metrics import map_metrics, normalize_label
 from app.financial.normalizer import detect_unit, parse_amount, to_crore
 from app.financial.statement_parser import build_periods, detect_title, parse_statements
-from app.financial.validator import validate
+from app.financial.validator import tax_printed_as_deduction, validate
 from app.main import app
 
 client = TestClient(app)
@@ -65,7 +65,9 @@ HEADER_DATES = ("June 30, 2026", "March 31, 2026", "March 31, 2025")
 RIGHT_EDGES = (340, 430, 520)
 
 
-def _draw_statement(doc: fitz.Document, title: str, rows: list, unit="(All Amounts in INR Lacs)") -> None:
+def _draw_statement(
+    doc: fitz.Document, title: str, rows: list, unit="(All Amounts in INR Lacs)", header=(HEADER_DATES,)
+) -> None:
     page = doc.new_page()
 
     def right(x: float, y: float, text: str) -> None:
@@ -73,8 +75,9 @@ def _draw_statement(doc: fitz.Document, title: str, rows: list, unit="(All Amoun
 
     page.insert_text((60, 60), title, fontsize=9)
     page.insert_text((60, 72), unit, fontsize=8)
-    for edge, text in zip(RIGHT_EDGES, HEADER_DATES):
-        right(edge - 8, 100, text)
+    for i, line in enumerate(header):
+        for edge, text in zip(RIGHT_EDGES, line):
+            right(edge - 8, 100 - 10 * (len(header) - 1 - i), text)
     y = 120
     for label, note, values in rows:
         page.insert_text((60, y), label, fontsize=8)
@@ -106,6 +109,12 @@ def values(statement, metric):
     return [row.cells[p].value for p in statement.periods]
 
 
+def parse_profit_and_loss(header=(HEADER_DATES,), rows=PROFIT_AND_LOSS):
+    doc = fitz.open()
+    _draw_statement(doc, "ANNEXURE II - RESTATED STATEMENT OF PROFIT AND LOSS", rows, header=header)
+    return parse(doc.tobytes())
+
+
 # ---------- small pieces ----------
 
 
@@ -117,6 +126,7 @@ def values(statement, metric):
         ("27.80)", D("-27.80")),  # "( 27.80)" split into two words
         ("1,23,45,678.90", D("12345678.90")),  # Indian digit grouping
         ("-", D(0)),
+        ("8.69*", D("8.69")),  # footnote mark
         ("31,", None),
         ("FY2025", None),
     ],
@@ -158,6 +168,11 @@ def test_interim_period_is_not_a_full_year():
     assert december.label == "9M FY2026"
 
 
+def test_no_march_column_means_no_periods():
+    """Two June columns alone could be quarters or years, so neither is labelled."""
+    assert build_periods([date(2026, 6, 30), date(2025, 6, 30)]) == []
+
+
 def test_detect_title():
     full = detect_title("X LIMITED\nANNEXURE II - RESTATED STATEMENT OF PROFIT AND LOSS\nCIN")
     assert (full.statement_type, full.source_kind, full.consolidation) == ("profit_and_loss", "full", "not_stated")
@@ -166,6 +181,9 @@ def test_detect_title():
         "cash_flow", "summary", "consolidated",
     )
     assert detect_title("The restated statement of profit and loss was prepared by management.") is None
+    dated = "Restated Consolidated Statement of Profit and Loss for the six month periods ended September 30, 2026"
+    assert detect_title(f"Annexure II - {dated}").source_kind == "full"
+    assert detect_title(dated) is None  # without an annexure number this is a sentence or a note
 
 
 def test_normalize_label():
@@ -222,6 +240,39 @@ def test_misread_digit_is_caught():
 
 
 # ---------- API ----------
+
+
+def test_bare_years_are_fiscal_years_only_when_the_header_says_so():
+    header = [("Three months", "Fiscal", ""), ("ended June 30,", "", ""), ("2026", "2026", "2025")]
+    statement = parse_profit_and_loss(header)[0]
+    assert [p.label for p in statement.periods] == ["3M FY2027", "FY2026", "FY2025"]
+    assert values(statement, "revenue_from_operations") == [D("250.00"), D("1000.00"), D("900.00")]
+
+
+def test_unreadable_part_year_header_is_never_called_a_full_year():
+    """The first column is clearly part of a year but has no date, so no column may be guessed."""
+    header = [("Three months", "Fiscal", ""), ("2026", "2026", "2025")]
+    assert parse_profit_and_loss(header) == []
+
+
+def _with_tax(*tax: str):
+    return [(label, note, tax if label == "Total tax expense" else v) for label, note, v in PROFIT_AND_LOSS]
+
+
+def test_tax_printed_as_a_deduction_is_recognised():
+    assert not tax_printed_as_deduction(map_metrics(parse_profit_and_loss()[0]))
+    statement = parse_profit_and_loss(rows=_with_tax("(23.00)", "(20.00)", "(25.00)"))[0]
+    assert tax_printed_as_deduction(map_metrics(statement))
+    assert not [c for c in validate([statement]) if not c.passed]
+
+
+def test_tax_credit_is_not_mistaken_for_a_deduction():
+    """Brackets alone do not decide: here profit after tax shows that the bracketed tax is a credit."""
+    rows = [
+        (label, note, ("58.00", "120.00", "125.00") if label.startswith("VII Profit") else v)
+        for label, note, v in _with_tax("(23.00)", "(20.00)", "(25.00)")
+    ]
+    assert not tax_printed_as_deduction(map_metrics(parse_profit_and_loss(rows=rows)[0]))
 
 
 @pytest.fixture
@@ -288,3 +339,68 @@ def test_real_rhp_bls_polymers():
         failed = [c for c in validate(statements) if not c.passed]
         assert {(c.name, c.source_kind) for c in failed} == {("current_liabilities_add_up", "summary")}
         assert [c.difference for c in failed] == [D("-499.29"), D("-274.00"), D("-114.37")]
+
+
+RAW = REPO_ROOT / "documents" / "raw"
+# Read off the PDFs for the last three full years. CFO = cash flow from operations.
+OTHER_RHPS = {
+    "Jio.pdf": (
+        [*range(74, 79), *range(328, 336)],
+        {
+            "revenue_from_operations": ["1468853", "1282184", "1095581"],
+            "total_assets": ["6155940", "5812338", "5395804"],
+            "cash_flow_from_operations": ["775563", "681557", "576616"],
+        },
+        set(),
+    ),
+    "Carlsberg India.pdf": (
+        [*range(90, 96), *range(278, 284)],
+        {
+            "revenue_from_operations": ["87087.90", "89064.95", "79424.91"],
+            "tax_expense": ["-1829.11", "-1554.26", "-922.18"],  # printed as a deduction
+            "profit_after_tax": ["5345.07", "4379.43", "3210.25"],
+            "total_assets": ["33505.52", "32324.91", "26420.12"],
+            "cash_flow_from_operations": ["3011.53", "4820.55", "1670.53"],
+        },
+        set(),
+    ),
+    "ORAVEL STAYS LIMITED.PDF": (
+        range(649, 658),
+        {
+            "revenue_from_operations": ["93579.84", "62528.31", "53887.89"],
+            "tax_expense": ["-5952.51", "-7341.38", "62.41"],  # genuine tax credits
+            "profit_after_tax": ["9941.84", "2448.22", "2295.79"],
+            "total_assets": ["200199.00", "166953.23", "64434.73"],
+            "cash_flow_from_operations": ["25112.12", "3212.52", "5982.25"],
+        },
+        set(),
+    ),
+    "Lenskart.pdf": (
+        [*range(121, 128), *range(410, 415)],
+        {
+            "revenue_from_operations": ["66525.17", "54277.03", "37880.28"],
+            "profit_after_tax": ["2973.40", "-101.54", "-637.57"],
+            "total_assets": ["104710.19", "95310.21", "95282.80"],
+            "cash_flow_from_operations": ["12306.32", "4873.83", "947.40"],
+        },
+        # The summary prints total equity for June 2024 as 59,928.70; its own lines add up to 58,928.70.
+        {"equity_plus_liabilities", "equity_add_up", "summary_matches_full"},
+    ),
+}
+
+
+@pytest.mark.parametrize("name", OTHER_RHPS)
+def test_other_real_rhps(name):
+    if not (RAW / name).exists():
+        pytest.skip(f"{name} not available")
+    pages, expected, printed_mistakes = OTHER_RHPS[name]
+    with fitz.open(RAW / name) as pdf:
+        statements = parse_statements(pdf, {i: pdf[i].get_text("text", sort=True) for i in pages})
+    found = {}
+    for statement in statements:
+        if statement.source_kind == "full":
+            years = [p for p in statement.periods if p.is_annual]
+            for metric, row in map_metrics(statement).items():
+                found.setdefault(metric, [row.cells[p].value for p in years])
+    assert {m: found[m] for m in expected} == {m: [D(v) for v in row] for m, row in expected.items()}
+    assert {c.name for c in validate(statements) if not c.passed} == printed_mistakes

@@ -2,7 +2,7 @@
 
 How it works, per page:
 1. Find the value columns: amounts in one column share a right edge, so cluster them on x1.
-2. Read the header above the first amount to learn which reporting period each column is.
+2. Read the header above each column, upwards from the first amount, to learn its reporting period.
 3. Group words into lines by vertical position. Words inside a column's x-range are values,
    words to the left of the first column are the row label.
 
@@ -53,6 +53,7 @@ class Row:
     cells: dict[Period, Cell]
     page_index: int
     section: str | None = None
+    closes_section: bool = False  # an unlabelled subtotal
 
 
 @dataclass
@@ -105,9 +106,10 @@ class _Line:
 _TITLE_RE = re.compile(
     r"(?P<summary>summary\s+of\s+)?(?:the\s+)?restated\s+(?:(?P<cons>consolidated|standalone)\s+)?(?:summary\s+)?"
     r"(?:(?:statement\s+of\s+)?(?P<kind>assets\s+and\s+liabilities|profit\s+(?:and|&)\s+loss|cash\s+flows?)"
-    r"|(?P<bs>balance\s+sheet))(?:\s+statement)?\s*(?:\(cont[^)]*\))?$",
+    r"|(?P<bs>balance\s+sheet))(?:\s+statement)?\s*(?:\(cont[^)]*\))?(?P<dates>\s+(?:as\s+at|for\s+the)\s.*)?$",
     re.IGNORECASE,
 )
+_ANNEXURE_RE = re.compile(r"^annexure\b", re.IGNORECASE)
 _TITLE_SEARCH_LINES = 10
 
 
@@ -123,7 +125,8 @@ def detect_title(page_text: str) -> Title | None:
     lines = [" ".join(line.split()) for line in page_text.splitlines() if line.strip()]
     for line in lines[:_TITLE_SEARCH_LINES]:
         match = _TITLE_RE.search(line)
-        if not match:
+        # "... as at March 31, 2026" also follows the title in prose and in notes, so it needs the annexure number.
+        if not match or (match.group("dates") and not _ANNEXURE_RE.match(line)):
             continue
         kind = (match.group("kind") or "").lower()
         if match.group("bs") or kind.startswith("assets"):
@@ -166,17 +169,21 @@ def _find_date(text: str) -> date | None:
 
 
 def build_periods(ends: list[date]) -> list[Period]:
-    """Tell full years from interim periods by the year-end month (March for nearly all Indian companies)."""
-    months = Counter(d.month for d in ends)
-    year_end = 3 if 3 in months else months.most_common(1)[0][0]
-    return [Period(end=d, months=(d.month - year_end) % 12 or 12) for d in ends]
+    """Tell full years from interim periods, given that Indian companies close their year in March.
+
+    With no March date there is nothing to show which column is a full year, so nothing is returned. Guessing here
+    is dangerous: two June columns would turn a quarter into a "full year".
+    """
+    if not any(d.month == 3 for d in ends):
+        return []
+    return [Period(end=d, months=(d.month - 3) % 12 or 12) for d in ends]
 
 
 # ---------- page geometry ----------
 
 # Amounts that can define a column: they need a decimal point or a thousands separator, which keeps
 # page numbers, years and note references from creating columns of their own.
-_SEED_RE = re.compile(r"^\(?-?(?:\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+\.\d+)\)?$")
+_SEED_RE = re.compile(r"^\(?-?(?:\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+\.\d+)\)?[*#^$@]*$")
 _COLUMN_GAP = 15.0  # points between right edges of neighbouring columns, at minimum
 _LINE_TOLERANCE = 2.5  # points; words whose centres are this close are on one line
 _NOTE_REF_RE = re.compile(r"\s+\d{1,2}(?:\.\d{1,2})?[a-z]?$", re.IGNORECASE)
@@ -211,43 +218,69 @@ def _group_lines(words: list[_Word]) -> list[list[_Word]]:
     return [sorted(line, key=lambda w: w.x0) for line in lines]
 
 
-def _nearest(columns: list[_Column], x: float) -> int:
-    return min(range(len(columns)), key=lambda i: abs(columns[i].xc - x))
+_HEADER_LINES = 5  # a column header wraps over at most this many lines, e.g. "For the / year ended / March 31, / 2026"
+_YEAR_RE = re.compile(r"^(?:fiscal|fy|f\.y\.)?\s*(20\d\d)$", re.IGNORECASE)
+
+
+def _read_column_headers(lines: list[list[_Word]], columns: list[_Column]) -> dict[int, date]:
+    """Find the date printed above each column.
+
+    Headers are often centred while amounts are right-aligned, so the whole header can sit to one side of its column.
+    The offset differs between filings: the smallest one that dates the most columns is used.
+    """
+    centres = [c.xc for c in columns]
+    half = min(b - a for a, b in zip(centres, centres[1:])) / 2
+    edges = [centres[0] - half, *((a + b) / 2 for a, b in zip(centres, centres[1:])), centres[-1] + half]
+    # Drop lines that never reach the columns, such as the headings "Assets" and "Income" below the header.
+    nearby = [line for line in lines if line[-1].x1 > edges[0]][-_HEADER_LINES:]
+    best: dict[int, date] = {}
+    for step in range(8):  # up to 0.7 of the way to the neighbouring column's edge, so a date cannot jump columns
+        for sign in (1, -1) if step else (1,):
+            ends = _read_dates(nearby, edges, offset=sign * step * 0.1 * half)
+            if len(ends) > len(best) and len(set(ends.values())) == len(ends):
+                best = ends
+        if len(best) == len(columns):
+            break
+    return best
+
+
+def _read_dates(lines: list[list[_Word]], edges: list[float], offset: float) -> dict[int, date]:
+    """Read each column upwards from the amounts. The nearest date wins, so dates in the page title are not used.
+
+    A column headed by a bare year counts as the fiscal year ended in March, but only under "Fiscal" or "FY".
+    """
+    ends: dict[int, date] = {}
+    bare_years: dict[int, int] = {}
+    for i in range(len(edges) - 1):
+        text = ""
+        for line in reversed(lines):
+            part = " ".join(w.text for w in line if edges[i] <= w.xc + offset < edges[i + 1])
+            text = f"{part} {text}".strip()
+            if found := _find_date(text):
+                ends[i] = found
+                break
+            if i not in bare_years and (year := _YEAR_RE.match(text)):
+                bare_years[i] = int(year[1])
+
+    everything = " ".join(w.text for line in lines for w in line).lower()
+    bare_years = {i: y for i, y in bare_years.items() if i not in ends}
+    if bare_years and re.search(r"\b(fiscal|fy|f\.y\.)", everything):
+        # If part-year columns are mentioned, at least one must have been read; otherwise a bare year could be one.
+        if "month" not in everything or any(d.month != 3 for d in ends.values()):
+            ends |= {i: date(y, 3, 31) for i, y in bare_years.items()}
+    return ends
 
 
 def _assign_periods(header: list[_Word], columns: list[_Column]) -> list[_Column]:
-    """Match header dates to columns. Dates may sit on one line or wrap ('As at June' / '30, 2026')."""
-    ends: dict[int, date] = {}
-    stacked: dict[int, list[str]] = {}
-    for line in _group_lines(header):
-        # Split the line into chunks at wide gaps, and wherever a new month name starts.
-        chunks: list[list[_Word]] = []
-        for word in line:
-            new_month = word.text.lower() in _MONTHS and chunks and any(
-                w.text.lower() in _MONTHS or re.search(r"\d", w.text) for w in chunks[-1]
-            )
-            if chunks and word.x0 - chunks[-1][-1].x1 <= 4.5 and not new_month:
-                chunks[-1].append(word)
-            else:
-                chunks.append([word])
-        for chunk in chunks:
-            text = " ".join(w.text for w in chunk)
-            index = _nearest(columns, (chunk[0].x0 + chunk[-1].x1) / 2)
-            if found := _find_date(text):
-                ends[index] = found
-            else:
-                stacked.setdefault(index, []).append(text)
-    for index, parts in stacked.items():
-        if index not in ends and (found := _find_date(" ".join(parts))):
-            ends[index] = found
+    ends = _read_column_headers(_group_lines(header), columns)
     if not ends or len(set(ends.values())) != len(ends):
         return []
     order = sorted(ends)
     periods = dict(zip(order, build_periods([ends[i] for i in order])))
-    return [replace(columns[i], period=periods[i]) for i in order]
+    return [replace(columns[i], period=periods[i]) for i in order if i in periods]
 
 
-def _build_lines(words: list[_Word], columns: list[_Column]) -> list[_Line]:
+def _build_lines(words: list[_Word], columns: list[_Column], first_value_y: float) -> list[_Line]:
     left_edge = columns[0].x0 - 1
     lines = []
     for group in _group_lines(words):
@@ -262,7 +295,8 @@ def _build_lines(words: list[_Word], columns: list[_Column]) -> list[_Line]:
             elif word.x1 <= left_edge:
                 label_words.append(word.text)
         # A lone integer (the page number) or a lone dash is not a row of amounts.
-        if not has_seed and len(cells) < 2:
+        # Neither are the years in a column header, which sit above the first real amount.
+        if (not has_seed and len(cells) < 2) or group[0].yc < first_value_y - _LINE_TOLERANCE:
             cells = {}
         lines.append(_Line(y=group[0].yc, label=" ".join(label_words), cells=cells))
     return lines
@@ -296,7 +330,7 @@ def _merge_offset_lines(lines: list[_Line], n_columns: int) -> list[_Line]:
 
 
 _END_OF_TABLE_RE = re.compile(
-    r"^(the accompanying notes|the above (restated )?(statement|summary)|as per our report|for and on behalf|note:)",
+    r"^((the|see) accompanying notes|material accounting policies|the above (restated )?(statement|summary)|as per our report|for and on behalf|note:)",
     re.IGNORECASE,
 )
 
@@ -324,7 +358,7 @@ def parse_page(
         return None
 
     rows: list[Row] = []
-    for line in _merge_offset_lines(_build_lines(words, columns), len(columns)):
+    for line in _merge_offset_lines(_build_lines(words, columns, first_value_y), len(columns)):
         if _END_OF_TABLE_RE.match(line.label):
             break
         cells = {columns[i].period: Cell(raw, parse_amount(raw)) for i, raw in line.cells.items()}

@@ -8,6 +8,7 @@ Definitions worth knowing (prospectuses differ, so compare definitions before co
   printed below total expenses do not distort them.
 - EBITDA includes other income, as companies usually print it. Operating EBITDA excludes it.
 - Debt is borrowings only. Some companies also add lease liabilities.
+- Some companies print no total equity line. It is then total assets minus total liabilities, both printed.
 - ROE and ROCE use the average of the opening and closing balance sheet.
 """
 from collections.abc import Callable
@@ -88,6 +89,12 @@ class _Context:
         self.inputs[(metric, period.label)] = RatioInput(metric, period.label, figure)
         return figure.value
 
+    def equity(self) -> Decimal:
+        """Total equity including non-controlling interests."""
+        if "total_equity" not in self.period.figures and "total_liabilities" in self.period.figures:
+            return self.now("total_assets") - self.now("total_liabilities")
+        return self.now("total_equity")
+
     def now(self, metric: str) -> Decimal:
         return self._get(self.period, metric)
 
@@ -107,12 +114,14 @@ class _Context:
         context.inputs = self.inputs  # shared, so inputs of both periods are reported
         return context
 
-    def opening(self, metric: str) -> Decimal:
-        """Balance at the start of the period, i.e. the balance sheet dated when the previous period ended."""
+    def opening(self) -> "_Context":
+        """The start of the period, i.e. the balance sheet dated when the previous period ended."""
         previous = self._find(self.period.months)
         if previous is None:
             raise NotComputable(f"no opening balance sheet for {self.period.label}")
-        return self._get(previous, metric)
+        context = _Context(previous, self._periods)
+        context.inputs = self.inputs
+        return context
 
 
 # ---------- building blocks ----------
@@ -170,15 +179,16 @@ def _share_of_revenue(measure: Callable[[_Context], Decimal]) -> Callable[[_Cont
 
 
 def _return_on_equity(c: _Context) -> Decimal:
-    average = (c.opening("total_equity") + c.now("total_equity")) / 2
+    average = (c.opening().equity() + c.equity()) / 2
     return _divide(c.now("profit_after_tax"), average, "average equity") * HUNDRED
 
 
-_CAPITAL = ("total_equity", "non_current_borrowings", "current_borrowings")
+def _capital_employed(c: _Context) -> Decimal:
+    return c.equity() + _borrowings(c)
 
 
 def _return_on_capital_employed(c: _Context) -> Decimal:
-    average = sum((c.opening(m) + c.now(m) for m in _CAPITAL), Decimal(0)) / 2
+    average = (_capital_employed(c.opening()) + _capital_employed(c)) / 2
     return _divide(_ebit(c), average, "average capital employed") * HUNDRED
 
 
@@ -255,7 +265,7 @@ RATIOS: list[RatioDefinition] = [
     # Leverage and liquidity
     RatioDefinition(
         "debt_to_equity", "leverage", TIMES, "(Non-current borrowings + Current borrowings) / Total equity",
-        lambda c: _divide(_borrowings(c), c.now("total_equity"), "equity"),
+        lambda c: _divide(_borrowings(c), c.equity(), "equity"),
     ),
     RatioDefinition(
         "interest_coverage", "leverage", TIMES, "EBIT / Finance costs",

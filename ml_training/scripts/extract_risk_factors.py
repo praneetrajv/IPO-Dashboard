@@ -18,9 +18,10 @@ DATASET = Path(__file__).resolve().parents[1] / "datasets" / "risk_factors.csv"
 FIELDS = ["id", "company", "document", "page", "heading", "text", "label", "label_source", "labeler_notes"]
 LABEL_FIELDS = ["label", "label_source", "labeler_notes"]
 BOLD = 16  # PyMuPDF span flag
-HEADER_FOOTER = 50  # points at the top and bottom of a page that hold page numbers
+HEADER_FOOTER = 50  # points at the top and bottom of a page where a bare number is a page number, not text
 PARAGRAPH_GAP = 1.6  # a step larger than this many font sizes starts a new paragraph
-_NUMBERED = re.compile(r"^(\d{1,3})\.\s*(.+)$")
+_BARE_NUMBER = re.compile(r"^\d{1,3}\.$")
+_NUMBERED = re.compile(r"^(\d{1,3})\.(?!\d)\s*(.+)$")  # not "17.51%"
 
 
 def read_lines(pdf: fitz.Document, first_page: int, last_page: int) -> list[dict]:
@@ -32,7 +33,9 @@ def read_lines(pdf: fitz.Document, first_page: int, last_page: int) -> list[dict
             for line in block.get("lines", []):
                 spans = [s for s in line["spans"] if s["text"].strip()]
                 y = line["bbox"][1]
-                if spans and HEADER_FOOTER < y < page.rect.height - HEADER_FOOTER:
+                text = " ".join("".join(s["text"] for s in line["spans"]).split())
+                in_margin = y <= HEADER_FOOTER or y >= page.rect.height - HEADER_FOOTER
+                if spans and not (in_margin and text.isdigit()):
                     found.append(
                         {
                             "page": index,
@@ -40,11 +43,25 @@ def read_lines(pdf: fitz.Document, first_page: int, last_page: int) -> list[dict
                             "x": line["bbox"][0],
                             "size": round(spans[0]["size"], 1),
                             "bold": all(s["flags"] & BOLD for s in spans),
-                            "text": " ".join("".join(s["text"] for s in line["spans"]).split()),
+                            "text": text,
                         }
                     )
-        lines += sorted(found, key=lambda item: (round(item["y"]), item["x"]))
+        found.sort(key=lambda item: (round(item["y"]), item["x"]))
+        for item in found:
+            # Some filings place the number "14." in its own text box beside the heading: join the two.
+            alone = lines and lines[-1]["page"] == index and _BARE_NUMBER.match(lines[-1]["text"])
+            if alone and abs(lines[-1]["y"] - item["y"]) < 3:
+                item["text"] = f"{lines[-1]['text']} {item['text']}"
+                lines[-1] = item
+            else:
+                lines.append(item)
     return lines
+
+
+def printed_page_number(page: fitz.Page) -> str:
+    footer = fitz.Rect(0, page.rect.height - HEADER_FOOTER, page.rect.width, page.rect.height)
+    numbers = re.findall(r"(?m)^\s*(\d+)\s*$", page.get_text(clip=footer, sort=True))
+    return numbers[-1] if numbers else ""
 
 
 def find_section(pdf: fitz.Document) -> tuple[int, int]:
@@ -82,6 +99,16 @@ def extract(lines: list[dict]) -> list[dict]:
         while i < len(lines) and lines[i]["bold"] and lines[i]["size"] == size and not starts(lines[i], len(risks) + 2):
             heading.append(lines[i]["text"])
             i += 1
+        # Sometimes the last line of a heading is not bold. An unfinished heading runs to the end of its paragraph.
+        while (
+            not re.search(r"[.”]$", heading[-1])
+            and i < len(lines)
+            and lines[i]["page"] == lines[i - 1]["page"]
+            and lines[i]["size"] == size
+            and 0 < lines[i]["y"] - lines[i - 1]["y"] <= PARAGRAPH_GAP * size
+        ):
+            heading.append(lines[i]["text"])
+            i += 1
         body = []
         while i < len(lines) and not lines[i]["bold"] and lines[i]["size"] == size:
             if body:
@@ -107,11 +134,7 @@ def main() -> None:
     with fitz.open(args.pdf) as pdf:
         first, last = find_section(pdf) if args.first_page is None else (args.first_page - 1, args.last_page - 1)
         risks = extract(read_lines(pdf, first, last))
-        printed = {}
-        for page in {r["page"] for r in risks}:
-            footer = fitz.Rect(0, pdf[page].rect.height - HEADER_FOOTER, pdf[page].rect.width, pdf[page].rect.height)
-            number = re.search(r"\d+", pdf[page].get_text(clip=footer))
-            printed[page] = number[0] if number else ""
+        printed = {page: printed_page_number(pdf[page]) for page in {r["page"] for r in risks}}
 
     existing = {}
     if DATASET.exists():

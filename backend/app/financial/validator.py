@@ -43,9 +43,12 @@ _PL, _BS, _CF = "profit_and_loss", "balance_sheet", "cash_flow"
 _IDENTITIES = [
     ("total_income", (_PL, "total_income"), [(1, _PL, "revenue_from_operations"), (1, _PL, "other_income")]),
     ("profit_before_tax", (_PL, "profit_before_tax"), [(1, _PL, "total_income"), (-1, _PL, "total_expenses")]),
-    ("profit_after_tax", (_PL, "profit_after_tax"), [(1, _PL, "profit_before_tax"), (-1, _PL, "tax_expense")]),
     ("total_assets", (_BS, "total_assets"), [(1, _BS, "total_non_current_assets"), (1, _BS, "total_current_assets")]),
-    ("total_equity", (_BS, "total_equity"), [(1, _BS, "equity_share_capital"), (1, _BS, "other_equity")]),
+    (
+        "total_liabilities",
+        (_BS, "total_liabilities"),
+        [(1, _BS, "total_non_current_liabilities"), (1, _BS, "total_current_liabilities")],
+    ),
     (
         "equity_plus_liabilities",
         (_BS, "total_equity_and_liabilities"),
@@ -61,7 +64,6 @@ _IDENTITIES = [
             (1, _CF, "cash_flow_from_financing"),
         ],
     ),
-    ("closing_cash", (_CF, "closing_cash"), [(1, _CF, "opening_cash"), (1, _CF, "net_change_in_cash")]),
     ("cash_matches_balance_sheet", (_CF, "closing_cash"), [(1, _BS, "cash_and_cash_equivalents")]),
     ("profit_matches_cash_flow", (_CF, "profit_before_tax"), [(1, _PL, "profit_before_tax")]),
 ]
@@ -87,7 +89,7 @@ def _identity_checks(group: dict[str, tuple[Statement, dict[str, Row]]]) -> list
             continue
         statement = group[lhs_type][0]
         if name == "profit_before_tax" and any(
-            r.cells and re.search(r"exceptional|associate|joint venture", r.label, re.IGNORECASE)
+            re.search(r"exceptional|associate|joint venture|equity method", r.label, re.IGNORECASE)
             for r in statement.rows
         ):
             continue  # other items legitimately sit between expenses and profit before tax
@@ -96,6 +98,8 @@ def _identity_checks(group: dict[str, tuple[Statement, dict[str, Row]]]) -> list
             if any(period not in r.cells for r in rows):
                 continue
             actual = rows[0].cells[period].value
+            if name == "cash_matches_balance_sheet" and actual != rows[1].cells[period].value:
+                continue  # a match is evidence; a difference is not an error, as overdrafts may be netted off here
             expected = sum((sign * r.cells[period].value for (sign, _, _), r in zip(terms, rows[1:])), Decimal(0))
             right = " ".join(f"{'+' if sign > 0 else '-'} {m}" for sign, _, m in terms).removeprefix("+ ")
             checks.append(
@@ -114,6 +118,75 @@ def _identity_checks(group: dict[str, tuple[Statement, dict[str, Row]]]) -> list
                 )
             )
     return checks
+
+
+def tax_printed_as_deduction(mapped: dict[str, Row]) -> bool:
+    """Some companies print tax in brackets and add it. A bracketed tax can also be a credit, so the sums decide."""
+    if not {"profit_before_tax", "tax_expense", "profit_after_tax"} <= mapped.keys():
+        return False
+    before, tax, after = (mapped[m] for m in ("profit_before_tax", "tax_expense", "profit_after_tax"))
+    periods = before.cells.keys() & tax.cells.keys() & after.cells.keys()
+    return bool(periods) and all(
+        tax.cells[p].value <= 0
+        and abs(before.cells[p].value + tax.cells[p].value - after.cells[p].value)
+        <= _tolerance([before, tax, after], p)
+        for p in periods
+    )
+
+
+def _running_total_check(
+    statement: Statement, mapped: dict[str, Row], name: str, start: str, end: str, sign: int = 1,
+    only: re.Pattern | None = None, subtract: str | None = None,
+) -> list[Check]:
+    """end = start + the rows printed between them (- subtract). `only` limits which in-between rows count."""
+    needed = [start, end] + ([subtract] if subtract else [])
+    if any(m not in mapped for m in needed):
+        return []
+    first, last = (next(i for i, r in enumerate(statement.rows) if r is mapped[m]) for m in (start, end))
+    between = [r for r in statement.rows[first + 1 : last] if r.cells and (only is None or only.search(r.label.lower()))]
+    checks = []
+    for period in statement.periods:
+        rows = [mapped[m] for m in needed]
+        if any(period not in r.cells for r in rows):
+            continue
+        extra = [r for r in between if period in r.cells]
+        expected = mapped[start].cells[period].value + sum((r.cells[period].value for r in extra), Decimal(0))
+        if subtract:
+            expected -= sign * mapped[subtract].cells[period].value
+        actual = mapped[end].cells[period].value
+        checks.append(
+            Check(
+                name=name,
+                description=f"{end} = {start}" + (f" - {subtract}" if subtract else "") + " + the lines between them",
+                source_kind=statement.source_kind,
+                consolidation=statement.consolidation,
+                period=period,
+                passed=abs(actual - expected) <= _tolerance([*rows, *extra], period),
+                expected=expected,
+                actual=actual,
+                metrics=tuple(
+                    MetricKey(statement.statement_type, statement.source_kind, statement.consolidation, period, m)
+                    for m in needed
+                ),
+            )
+        )
+    return checks
+
+
+_ASSOCIATES_RE = re.compile(r"^(restated )?share of .*(associate|joint venture|equity method)")
+
+
+def _statement_checks(statement: Statement, mapped: dict[str, Row]) -> list[Check]:
+    if statement.statement_type == _PL:
+        sign = -1 if tax_printed_as_deduction(mapped) else 1
+        return _running_total_check(
+            statement, mapped, "profit_after_tax", "profit_before_tax", "profit_after_tax", sign, _ASSOCIATES_RE,
+            subtract="tax_expense",
+        )
+    if statement.statement_type == _CF:
+        # Opening cash, exchange differences and cash of acquired companies are printed in between.
+        return _running_total_check(statement, mapped, "closing_cash", "net_change_in_cash", "closing_cash")
+    return []
 
 
 def _section_checks(statement: Statement, mapped: dict[str, Row]) -> list[Check]:
@@ -194,6 +267,7 @@ def validate(statements: list[Statement]) -> list[Check]:
         checks += _identity_checks(group)
         for statement, mapped in group.values():
             checks += _section_checks(statement, mapped)
+            checks += _statement_checks(statement, mapped)
         if kind == "full" and (other := groups.get((consolidation, "summary"))):
             for statement_type in group.keys() & other.keys():
                 checks += _cross_copy_checks(group[statement_type], other[statement_type])

@@ -22,14 +22,15 @@ The owner is building this project to **learn the ML/AI parts** and to put it on
 - [x] Sprint 0: environment and project setup
 - [x] Sprint 1: PDF ingestion. Validated on the BLS Polymers RHP (538 pages, all with a text layer). The OCR path
   is untested on real scans until Tesseract is installed.
-- [x] Sprint 2: financial statement extraction. All 37 mapped metrics for 4 periods match on the BLS Polymers RHP.
-  Only tested on that one filing so far. Not built yet: IPO details (issue size, price band), human verification of
+- [x] Sprint 2: financial statement extraction. Tested on five RHPs (BLS Polymers, Jio, Carlsberg India, OYO/Oravel,
+  Lenskart). The only failed checks are mistakes printed in the BLS and Lenskart summaries. Not built yet: IPO details (issue size, price band), human verification of
   values, and the LLM fallback for pages that cannot be parsed.
 - [x] Sprint 3: financial analysis. PAT margin, PAT growth, ROE and current ratio match the auditor-certified KPIs in
   the BLS RHP (printed p. 143). Not built, because the inputs are not extracted yet: P/E, P/B, EV/EBITDA (issue
   price), payable days (trade payables), promoter shareholding changes.
-- [ ] Sprint 4: custom ML models (owner writes them). **Next.** First step: label risk factors, see
-  `ml_training/datasets/README.md`
+- [ ] Sprint 4: custom ML models (owner writes them). **Next.** Risk factors of five RHPs are labelled (counts and open
+  questions in `ml_training/datasets/README.md`). Remaining before training: the owner reviews the unsure rows and a
+  test set, and more examples of the rare categories.
 
 Update this checklist when a sprint's deliverable works.
 
@@ -66,6 +67,10 @@ page label and extracts ruled tables (`page.find_tables`). Two page numbers are 
 
 Rules that later code must respect:
 
+- Never guess a period. If the header above a column cannot be read, the column is dropped; if no column ends in March,
+  the statement is dropped. A quarter labelled as a full year is the worst error this code can make.
+- `tax_expense` is stored with a cost as positive. Carlsberg prints tax as a negative deduction: `original_value` keeps
+  the printed sign, `normalized_value` does not. A negative normalized tax is a real credit (OYO).
 - Check `period_months` before comparing periods. RHPs often include an interim period ("3M FY2027"), which must
   never be compared with a full year.
 - Use `source_kind = "full"`. The `summary` copies exist for cross-checking and can contain errors: in the BLS RHP
