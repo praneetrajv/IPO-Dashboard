@@ -33,7 +33,8 @@ The owner is building this project to **learn the ML/AI parts** and to put it on
   the BLS RHP (printed p. 143). Not built, because the inputs are not extracted yet: P/E, P/B, EV/EBITDA (issue
   price), payable days (trade payables), promoter shareholding changes.
 - [ ] Sprint 4: custom ML models (owner writes them). **Next.** Risk factors of five RHPs are labelled (counts and open
-  questions in `ml_training/datasets/README.md`). Remaining before training: the owner reviews the unsure rows and a
+  questions in `ml_training/datasets/README.md`). The baseline in `ml_training/risk_classifier/baseline.py` has three TODOs
+  for the owner; `ml_training/tests` checks each step. Remaining before training: the owner reviews the unsure rows and a
   test set, and more examples of the rare categories.
 
 Update this checklist when a sprint's deliverable works.
@@ -49,6 +50,8 @@ Update this checklist when a sprint's deliverable works.
 - Migrations: change `app/database/models.py`, then
   `.venv\Scripts\alembic revision --autogenerate -m "..."`, review the file it generates, and run
   `.venv\Scripts\alembic upgrade head`.
+- ML packages and tests (run from the repo root): `backend\.venv\Scripts\python -m pip install -r ml_training\requirements.txt`,
+  `backend\.venv\Scripts\python -m pytest ml_training -rs`
 
 ## Ingestion pipeline (Sprint 1)
 
