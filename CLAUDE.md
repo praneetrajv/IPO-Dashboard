@@ -25,8 +25,11 @@ The owner is building this project to **learn the ML/AI parts** and to put it on
 - [x] Sprint 2: financial statement extraction. All 37 mapped metrics for 4 periods match on the BLS Polymers RHP.
   Only tested on that one filing so far. Not built yet: IPO details (issue size, price band), human verification of
   values, and the LLM fallback for pages that cannot be parsed.
-- [ ] Sprint 3: financial analysis (ratios, growth, trends). **Next.**
-- [ ] Sprint 4 preparation (owner): label risk factors, see `ml_training/datasets/README.md`
+- [x] Sprint 3: financial analysis. PAT margin, PAT growth, ROE and current ratio match the auditor-certified KPIs in
+  the BLS RHP (printed p. 143). Not built, because the inputs are not extracted yet: P/E, P/B, EV/EBITDA (issue
+  price), payable days (trade payables), promoter shareholding changes.
+- [ ] Sprint 4: custom ML models (owner writes them). **Next.** First step: label risk factors, see
+  `ml_training/datasets/README.md`
 
 Update this checklist when a sprint's deliverable works.
 
@@ -67,6 +70,20 @@ Rules that later code must respect:
   never be compared with a full year.
 - Use `source_kind = "full"`. The `summary` copies exist for cross-checking and can contain errors: in the BLS RHP
   the summary balance sheet (p. 84) includes current tax inside provisions as well as on its own line.
+
+## Financial analysis (Sprint 3)
+
+`GET /documents/{id}/financials/ratios` and `/analysis`. Nothing is stored: results are computed on request from
+`financial_metrics`, so they cannot go stale when a metric is re-extracted or corrected. This replaces the
+`financial_ratios` table in spec section 14.1.
+
+- `figures.py` loads the full statements of one consolidation type and merges them into one record per period.
+- `calculator.py` holds the ratio definitions as pure functions. A ratio that cannot be computed has `value: null`
+  and a `reason`; never replace it with 0. Read the module docstring for how EBITDA, debt, ROE and ROCE are defined.
+- `trend_analyzer.py` builds full-year trends and rule-based observations. Its thresholds are judgement calls, listed
+  at the top of the file. Observations are descriptive: anomaly scoring and severity belong to the owner's model.
+- Company-printed KPIs often use other definitions. BLS counts lease liabilities as debt, adds back only the
+  interest part of finance costs in EBITDA, and divides ROCE by closing (not average) capital.
 
 ## Conventions
 

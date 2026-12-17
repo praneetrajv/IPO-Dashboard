@@ -114,3 +114,56 @@ class ExtractionSummary(BaseModel):
     checks_run: int
     checks_failed: int
     missing_metrics: dict[str, list[str]]  # "full balance_sheet" -> expected metrics that were not found
+
+
+class RatioInputOut(BaseModel):
+    metric: str
+    period_label: str
+    value: float  # INR crore
+    page_number: int | None  # 1-based physical page
+    printed_page_label: str | None
+    verification_status: str
+
+
+class RatioOut(BaseModel):
+    metric: str
+    category: str
+    period_label: str
+    period_months: int
+    value: float | None
+    unit: str
+    reason: str | None  # why value is null
+    note: str | None
+    formula: str
+    has_failed_input: bool  # an input contradicts another printed figure, so check it before relying on this ratio
+    inputs: list[RatioInputOut]
+
+
+class TrendPointOut(BaseModel):
+    period_label: str
+    value: float
+
+
+class TrendOut(BaseModel):
+    metric: str
+    unit: str
+    direction: str
+    change: float
+    cagr: float | None  # percent a year
+    points: list[TrendPointOut]
+
+
+class ObservationOut(BaseModel):
+    rule: str
+    signal: str
+    text: str
+    period_labels: list[str]
+    metrics: list[str]
+
+
+class AnalysisOut(BaseModel):
+    document_id: int
+    consolidation_type: str | None  # None when the document has no extracted statements
+    periods: list[str]  # newest first
+    trends: list[TrendOut]
+    observations: list[ObservationOut]

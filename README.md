@@ -48,6 +48,8 @@ curl.exe "http://localhost:8000/api/v1/documents/1/pages/214?by=printed"
 curl.exe "http://localhost:8000/api/v1/documents/1/tables?page_number=220"
 curl.exe http://localhost:8000/api/v1/documents/1/financials
 curl.exe "http://localhost:8000/api/v1/documents/1/financials/checks?failed_only=true"
+curl.exe "http://localhost:8000/api/v1/documents/1/financials/ratios?metric=return_on_equity"
+curl.exe http://localhost:8000/api/v1/documents/1/financials/analysis
 ```
 
 ## Progress
@@ -57,8 +59,8 @@ curl.exe "http://localhost:8000/api/v1/documents/1/financials/checks?failed_only
 | 0 | Environment and project setup | ✅ |
 | 1 | PDF ingestion | ✅ |
 | 2 | Financial extraction | ✅ |
-| 3 | Financial analysis | ⏳ next |
-| 4 | Custom ML models | |
+| 3 | Financial analysis | ✅ |
+| 4 | Custom ML models | ⏳ next |
 | 5 | RAG system | |
 | 6 | Local AI and API fallback | |
 | 7 | Research generation | |

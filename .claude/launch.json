@@ -4,7 +4,7 @@
     {
       "name": "backend",
       "runtimeExecutable": "C:/projects/IPO-Dashboard/backend/.venv/Scripts/python.exe",
-      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--reload", "--app-dir", "C:/projects/IPO-Dashboard/backend"],
+      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--reload", "--timeout-graceful-shutdown", "2", "--app-dir", "C:/projects/IPO-Dashboard/backend"],
       "port": 8000
     },
     {
