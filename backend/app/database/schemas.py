@@ -1,5 +1,5 @@
 """Pydantic schemas for API responses."""
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict
 
@@ -69,3 +69,48 @@ class TableContent(BaseModel):
     rows: list[list[str | None]]
     bbox: list[float] | None
     extractor: str
+
+
+class MetricOut(BaseModel):
+    metric: str
+    original_value: float
+    original_unit: str | None
+    normalized_value: float | None
+    normalized_unit: str | None
+    raw_text: str
+    source_label: str
+    page_number: int  # 1-based physical page
+    printed_page_label: str | None
+    verification_status: str
+
+
+class StatementOut(BaseModel):
+    statement_type: str
+    source_kind: str
+    consolidation_type: str
+    period_label: str
+    period_end: date
+    period_months: int
+    metrics: list[MetricOut]
+
+
+class CheckOut(BaseModel):
+    name: str
+    description: str
+    source_kind: str
+    consolidation_type: str
+    period_label: str
+    passed: bool
+    expected: float
+    actual: float
+    difference: float
+    metric_names: list[str]
+
+
+class ExtractionSummary(BaseModel):
+    document_id: int
+    statements: int
+    metrics: int
+    checks_run: int
+    checks_failed: int
+    missing_metrics: dict[str, list[str]]  # "full balance_sheet" -> expected metrics that were not found

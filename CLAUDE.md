@@ -22,9 +22,11 @@ The owner is building this project to **learn the ML/AI parts** and to put it on
 - [x] Sprint 0: environment and project setup
 - [x] Sprint 1: PDF ingestion. Validated on the BLS Polymers RHP (538 pages, all with a text layer). The OCR path
   is untested on real scans until Tesseract is installed.
-- [ ] Sprint 2: financial extraction (next). The restated statements in that RHP are **borderless**
-  (for example the P&L on printed page 328, in INR lacs), so `find_tables` misses them. Parse them from word positions
-  (`page.get_text("words")`) instead.
+- [x] Sprint 2: financial statement extraction. All 37 mapped metrics for 4 periods match on the BLS Polymers RHP.
+  Only tested on that one filing so far. Not built yet: IPO details (issue size, price band), human verification of
+  values, and the LLM fallback for pages that cannot be parsed.
+- [ ] Sprint 3: financial analysis (ratios, growth, trends). **Next.**
+- [ ] Sprint 4 preparation (owner): label risk factors, see `ml_training/datasets/README.md`
 
 Update this checklist when a sprint's deliverable works.
 
@@ -47,6 +49,24 @@ then runs `ingestion/document_processor.process_document`. For each page it read
 page has fewer than `OCR_MIN_CHARS` characters and contains images, it runs Tesseract OCR. It detects the printed
 page label and extracts ruled tables (`page.find_tables`). Two page numbers are stored for every page:
 `pdf_page_index` (physical, 0-based) and `printed_page_label` (the number printed on the page).
+
+## Financial extraction (Sprint 2)
+
+`financial/extractor.extract_financials` runs at the end of document processing, or alone through
+`POST /api/v1/documents/{id}/financials/extract`.
+
+- `statement_parser.py` rebuilds borderless tables from word positions (amounts in a column share a right edge).
+- `metrics.py` maps row labels to metric names, using the section for repeated labels such as "Borrowings".
+- `normalizer.py` parses amounts as `Decimal` and converts to INR crore. The printed text and unit are kept.
+- `validator.py` checks subtotals and cross-statement identities. `checks_passed` is not `verified`: only a person
+  may set `verified`.
+
+Rules that later code must respect:
+
+- Check `period_months` before comparing periods. RHPs often include an interim period ("3M FY2027"), which must
+  never be compared with a full year.
+- Use `source_kind = "full"`. The `summary` copies exist for cross-checking and can contain errors: in the BLS RHP
+  the summary balance sheet (p. 84) includes current tax inside provisions as well as on its own line.
 
 ## Conventions
 

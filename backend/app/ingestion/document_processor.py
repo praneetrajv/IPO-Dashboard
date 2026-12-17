@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database.models import Document, DocumentPage, DocumentTable, ExtractionMethod, ProcessingStatus
 from app.database.session import SessionLocal
+from app.financial.extractor import extract_financials
 from app.ingestion import ocr
 from app.ingestion.pdf_parser import detect_printed_page_label, extract_text, page_has_images
 from app.ingestion.table_extractor import EXTRACTOR_NAME, extract_tables
@@ -44,6 +45,15 @@ def extract_page(page: fitz.Page) -> DocumentPage:
         extraction_method=method,
         ocr_confidence=confidence,
     )
+
+
+def _extract_financials(db: Session, document: Document, pdf: fitz.Document) -> None:
+    """Text and tables stay usable if statement parsing fails, so a failure here is logged, not raised."""
+    try:
+        with db.begin_nested():
+            extract_financials(db, document, pdf)
+    except Exception:
+        logger.exception("Financial extraction failed for document %s", document.id)
 
 
 def process_document(document_id: int, session_factory: Callable[[], Session] = SessionLocal) -> None:
@@ -89,6 +99,9 @@ def process_document(document_id: int, session_factory: Callable[[], Session] = 
                     document.pages_processed = page.number + 1
                     if document.pages_processed % COMMIT_EVERY_N_PAGES == 0:
                         db.commit()
+
+                db.flush()
+                _extract_financials(db, document, pdf)
 
             document.processing_status = ProcessingStatus.COMPLETED
         except Exception as exc:
