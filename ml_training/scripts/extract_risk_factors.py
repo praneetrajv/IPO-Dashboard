@@ -1,0 +1,142 @@
+"""Add the numbered risk factors of one RHP to ml_training/datasets/risk_factors.csv, unlabelled.
+
+Run from the repo root:
+    backend\\.venv\\Scripts\\python ml_training\\scripts\\extract_risk_factors.py "documents\\raw\\X_RHP.pdf" --company "X"
+
+A risk starts at a bold line carrying the next number in sequence ("14. We may not ..."). Its text is the heading
+plus the first paragraph. Re-running is safe: rows already in the file keep their label, source and notes.
+"""
+import argparse
+import csv
+import re
+import sys
+from pathlib import Path
+
+import fitz
+
+DATASET = Path(__file__).resolve().parents[1] / "datasets" / "risk_factors.csv"
+FIELDS = ["id", "company", "document", "page", "heading", "text", "label", "label_source", "labeler_notes"]
+LABEL_FIELDS = ["label", "label_source", "labeler_notes"]
+BOLD = 16  # PyMuPDF span flag
+HEADER_FOOTER = 50  # points at the top and bottom of a page that hold page numbers
+PARAGRAPH_GAP = 1.6  # a step larger than this many font sizes starts a new paragraph
+_NUMBERED = re.compile(r"^(\d{1,3})\.\s*(.+)$")
+
+
+def read_lines(pdf: fitz.Document, first_page: int, last_page: int) -> list[dict]:
+    lines = []
+    for index in range(first_page, last_page + 1):
+        page = pdf[index]
+        found = []
+        for block in page.get_text("dict")["blocks"]:
+            for line in block.get("lines", []):
+                spans = [s for s in line["spans"] if s["text"].strip()]
+                y = line["bbox"][1]
+                if spans and HEADER_FOOTER < y < page.rect.height - HEADER_FOOTER:
+                    found.append(
+                        {
+                            "page": index,
+                            "y": y,
+                            "x": line["bbox"][0],
+                            "size": round(spans[0]["size"], 1),
+                            "bold": all(s["flags"] & BOLD for s in spans),
+                            "text": " ".join("".join(s["text"] for s in line["spans"]).split()),
+                        }
+                    )
+        lines += sorted(found, key=lambda item: (round(item["y"]), item["x"]))
+    return lines
+
+
+def find_section(pdf: fitz.Document) -> tuple[int, int]:
+    """First and last page of the Risk Factors section, from where risk 1 and the next section start."""
+    start = end = None
+    for index in range(len(pdf)):
+        text = pdf[index].get_text()
+        if start is None and re.search(r"RISK FACTORS", text) and re.search(r"(?m)^\s*1\.\s", text):
+            if any(line["bold"] and line["text"].startswith("1.") for line in read_lines(pdf, index, index)):
+                start = index
+        elif start is not None and re.search(r"(?m)^\s*(SECTION\s+[IVX]+\b.*INTRODUCTION|THE (ISSUE|OFFER))\s*$", text):
+            end = index
+            break
+    if start is None:
+        sys.exit("Could not find the first risk factor; pass --first-page and --last-page")
+    return start, end if end is not None else min(start + 80, len(pdf) - 1)
+
+
+def extract(lines: list[dict]) -> list[dict]:
+    def starts(line: dict, number: int) -> re.Match | None:
+        # Requiring the exact next number keeps a wrapped heading line such as "73.20%, 80.93%" from matching.
+        match = _NUMBERED.match(line["text"]) if line["bold"] else None
+        return match if match and int(match[1]) == number else None
+
+    risks = []
+    i = 0
+    while i < len(lines):
+        match = starts(lines[i], len(risks) + 1)
+        if not match:
+            i += 1
+            continue
+        start, size = lines[i], lines[i]["size"]
+        heading = [match[2]]
+        i += 1
+        while i < len(lines) and lines[i]["bold"] and lines[i]["size"] == size and not starts(lines[i], len(risks) + 2):
+            heading.append(lines[i]["text"])
+            i += 1
+        body = []
+        while i < len(lines) and not lines[i]["bold"] and lines[i]["size"] == size:
+            if body:
+                same_page = lines[i]["page"] == lines[i - 1]["page"]
+                if same_page and lines[i]["y"] - lines[i - 1]["y"] > PARAGRAPH_GAP * size:
+                    break
+                if not same_page and body[-1].endswith((".", ":")):
+                    break
+            body.append(lines[i]["text"])
+            i += 1
+        risks.append({"number": len(risks) + 1, "page": start["page"], "heading": " ".join(heading), "body": " ".join(body)})
+    return risks
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("pdf", type=Path)
+    parser.add_argument("--company", required=True)
+    parser.add_argument("--first-page", type=int, help="1-based PDF page where risk 1 starts, if it is not found")
+    parser.add_argument("--last-page", type=int)
+    args = parser.parse_args()
+
+    with fitz.open(args.pdf) as pdf:
+        first, last = find_section(pdf) if args.first_page is None else (args.first_page - 1, args.last_page - 1)
+        risks = extract(read_lines(pdf, first, last))
+        printed = {}
+        for page in {r["page"] for r in risks}:
+            footer = fitz.Rect(0, pdf[page].rect.height - HEADER_FOOTER, pdf[page].rect.width, pdf[page].rect.height)
+            number = re.search(r"\d+", pdf[page].get_text(clip=footer))
+            printed[page] = number[0] if number else ""
+
+    existing = {}
+    if DATASET.exists():
+        with DATASET.open(encoding="utf-8-sig", newline="") as file:
+            existing = {row["id"]: row for row in csv.DictReader(file)}
+    slug = re.sub(r"[^a-z0-9]+", "-", args.company.lower()).strip("-")
+    for risk in risks:
+        row_id = f"{slug}-{risk['number']}"
+        old = existing.get(row_id, {})
+        existing[row_id] = {
+            "id": row_id,
+            "company": args.company,
+            "document": args.pdf.name,
+            "page": printed[risk["page"]],
+            "heading": risk["heading"],
+            "text": f"{risk['heading']} {risk['body']}".strip(),
+            **{field: old.get(field, "") for field in LABEL_FIELDS},
+        }
+    # utf-8-sig so that Excel shows the rupee sign correctly
+    with DATASET.open("w", encoding="utf-8-sig", newline="") as file:
+        writer = csv.DictWriter(file, FIELDS)
+        writer.writeheader()
+        writer.writerows(existing.values())
+    print(f"{len(risks)} risks found on PDF pages {first + 1}-{last + 1}; {len(existing)} rows in {DATASET.name}")
+
+
+if __name__ == "__main__":
+    main()
