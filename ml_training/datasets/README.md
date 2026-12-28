@@ -53,12 +53,26 @@ relying on a few of them (pricing pressure, no firm contracts), so the type was 
 
 ### What is in it
 
-426 risks from five RHPs (2026-12-17). All but one label are Claude's so far.
+426 risks from five RHPs (2026-12-17). The owner has checked 20 rows (2026-12-28): the 21 marked unsure, except bls-polymers-10, where both were unsure. 16 of the 20 have a label.
+
+### Test set: Jio Platforms (50 labelled risks)
+
+The owner asked Claude to finish the check (2026-12-28), so the test set is **not checked by a person**. Claude
+labelled all 65 Jio rows a second time without looking at the first labels. The two passes agreed on 59 of 65
+(91%). In the 6 others the first label was kept, because it matches how the same kind of risk is labelled for the
+other four companies; each row's notes give the reason. `label_source` stays `claude`.
+
+So the test score shows how well the model copies Claude's labels. Report it that way. Jio has only one
+`customer` and one `competition` risk, so it cannot measure the rare categories.
+
+Conventions to revisit (consistent across all five RHPs today, but debatable): dividends, insurance and Ind AS
+differences are `financial` (dividends and Ind AS could be "about the shares", left empty); power and fuel supply
+is `operational` (could be `supply_chain`).
 
 | label | BLS Polymers | Carlsberg India | Jio Platforms | Lenskart | Oravel (OYO) | total |
 |---|---|---|---|---|---|---|
-| operational | 20 | 14 | 9 | 27 | 19 | 89 |
-| legal_regulatory | 12 | 15 | 11 | 12 | 22 | 72 |
+| operational | 19 | 14 | 9 | 27 | 19 | 88 |
+| legal_regulatory | 13 | 15 | 11 | 12 | 22 | 73 |
 | financial | 17 | 9 | 11 | 10 | 15 | 62 |
 | industry | 8 | 7 | 4 | 8 | 7 | 34 |
 | promoter_related | 11 | 3 | 6 | 2 | 6 | 28 |
