@@ -5,9 +5,11 @@ Run from the repo root:
 Check your work, one step at a time:
     backend/.venv/Scripts/python -m pytest ml_training -rs
 """
+
 from risk_data import Example, leave_one_company_out, load_examples
 from sklearn.pipeline import Pipeline
-
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
 
 def build_model() -> Pipeline:
     """Return an untrained model that takes a list of texts and predicts a list of labels.
@@ -20,7 +22,18 @@ def build_model() -> Pipeline:
       - Is "customers" alone as useful as "top customers"? See ngram_range.
       - Should a word that appears in one risk only be a feature? See min_df.
     """
-    raise NotImplementedError("TODO 1: build_model")
+    model = Pipeline([
+        ("tfidf", TfidfVectorizer(
+            ngram_range = (1,2),
+            min_df = 2
+        )),
+        ("classifier", LogisticRegression(
+            class_weight = "balanced",
+            max_iter = 1000
+        ))
+    ])
+
+    return model
 
 
 def predict_held_out(examples: list[Example]) -> tuple[list[str], list[str]]:
@@ -31,7 +44,14 @@ def predict_held_out(examples: list[Example]) -> tuple[list[str], list[str]]:
       - fit it on the training texts and labels
       - predict the test texts, and add the true and predicted labels to two lists
     """
-    raise NotImplementedError("TODO 2: predict_held_out")
+    all_true, all_predicted = [], []
+    for _ , train, test in leave_one_company_out(examples):
+        model = build_model()  # fresh model each round
+        model.fit([e.text for e in train], [e.label for e in train])
+        guesses = model.predict([e.text for e in test])
+        all_true.extend(e.label for e in test)
+        all_predicted.extend(guesses)
+    return all_true, all_predicted
 
 
 def macro_f1(true: list[str], predicted: list[str]) -> float:
@@ -43,7 +63,25 @@ def macro_f1(true: list[str], predicted: list[str]) -> float:
       - F1 = 2 * precision * recall / (precision + recall), or 0 when nothing was right
     Return the average of the F1 scores.
     """
-    raise NotImplementedError("TODO 3: macro_f1")
+    labels = sorted(set(true))
+    if not labels:
+        return 0.0
+
+    f1_scores = []
+    for label in labels:
+        tp = sum(1 for t, p in zip(true, predicted) if t == label and p == label)
+        fp = sum(1 for t, p in zip(true, predicted) if t != label and p == label)
+        fn = sum(1 for t, p in zip(true, predicted) if t == label and p != label)
+
+        precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+        recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+
+        if precision + recall == 0:
+            f1_scores.append(0.0)
+        else:
+            f1_scores.append(2 * precision * recall / (precision + recall))
+
+    return sum(f1_scores) / len(f1_scores)
 
 
 def main() -> None:
