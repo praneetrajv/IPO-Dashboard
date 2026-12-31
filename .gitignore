@@ -32,3 +32,6 @@ mlruns/
 Thumbs.db
 .vscode/
 .idea/
+
+# Word vectors (GloVe), downloaded with gensim
+ml_training/vectors/

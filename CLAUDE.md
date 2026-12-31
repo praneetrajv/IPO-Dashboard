@@ -36,9 +36,10 @@ The owner is building this project to **learn the ML/AI parts** and to put it on
   risks, 850 of them from ten RHPs added on 2026-12-31 and labelled by Claude, unchecked (counts and open questions in
   `ml_training/datasets/README.md`). The owner's baseline in `ml_training/risk_classifier/baseline.py` scores macro
   F1 0.83 (0.80 on five RHPs). The PyTorch BiLSTM in `ml_training/risk_classifier/neural.py` was written by Claude
-  at the owner's request: macro F1 0.64 (0.44 on five RHPs). It still memorises the training data (training loss
-  falls to about 0.05). `neural.py --watch` prints each epoch's loss and the macro F1 of a validation company.
-  Improving the BiLSTM is the next step; `ml_training/tests` checks each part. Still needed: a test set checked by
+  at the owner's request: macro F1 0.72 with GloVe vectors (`ml_training/vectors/`, git-ignored), dropout, weight
+  decay and early stopping; 0.64 without GloVe. The results table is in the dataset README. `neural.py --watch`
+  prints each epoch's loss and the macro F1 of the validation company. Next model step: fine-tune a small
+  pretrained transformer (DistilBERT or FinBERT); `ml_training/tests` checks each part. Still needed: a test set checked by
   a person, review of the 78 new unsure rows, and more `competition` examples (20).
 
 Update this checklist when a sprint's deliverable works.

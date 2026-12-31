@@ -114,6 +114,23 @@ The baseline was rerun on 2026-12-31 (leave one company out, 973 labelled risks)
 still `customer` (F1 0.60). The new labels all come from one labeller, which makes them consistent and easier to
 copy, so part of the gain may come from that. A human-checked test set is still needed.
 
+### Results so far (2026-12-31, leave one company out, 973 labelled risks, labels by Claude)
+
+| model | macro F1 |
+|---|---|
+| TF-IDF + logistic regression (owner's baseline) | **0.83** |
+| BiLSTM, word vectors learned from our data only | 0.64 |
+| same + dropout 0.4, weight decay, early stopping on a validation company | 0.64 |
+| same, word vectors start from GloVe (100 dimensions) and keep learning | **0.72** |
+| same, GloVe vectors frozen | 0.65 |
+| same as 0.72, plus every word GloVe knows in the vocabulary | 0.72 |
+
+Each line is one run with one random seed, so differences of 0.01–0.02 mean nothing. Dropout and weight decay
+stopped the memorising (final training loss about 0.1–0.4, before about 0.02) but did not raise the score. GloVe
+helped most: about 97% of our words have a GloVe vector. Frozen GloVe keeps the everyday meaning of words like
+"promoter" and "offer", so it did worse than letting the vectors adapt to RHP language. The BiLSTM trains on 13
+companies per round, because one is held out for early stopping; the baseline trains on 14.
+
 ### Splitting (important)
 
 Split **by company, not by row**. RHPs reuse near-identical boilerplate, so a random row split leaks almost the

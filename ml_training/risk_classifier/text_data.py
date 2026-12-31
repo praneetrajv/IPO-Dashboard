@@ -11,7 +11,9 @@ Texts have different lengths. A batch is a rectangle, so shorter texts are fille
 """
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
+from functools import lru_cache
+from pathlib import Path
 
 import torch
 from risk_data import LABELS
@@ -30,9 +32,12 @@ class Vocabulary:
     """The words the model knows. Build it from the TRAINING texts only: a word that appears only in the test
     company must be unknown to the model, as it would be for a new RHP."""
 
-    def __init__(self, texts: list[str], min_count: int = 2):
+    def __init__(self, texts: list[str], min_count: int = 2, extra: Iterable[str] = ()):
+        """extra: words to include however often they occur, e.g. words that have a GloVe vector. Their meaning then
+        comes from GloVe, not from our labels, so this is allowed even for words seen only in held-out texts."""
         counts = Counter(token for text in texts for token in tokenize(text))
-        self.tokens = ["<pad>", "<unk>"] + sorted(t for t, n in counts.items() if n >= min_count)
+        keep = {t for t, n in counts.items() if n >= min_count} | set(extra)
+        self.tokens = ["<pad>", "<unk>"] + sorted(keep - {"<pad>", "<unk>"})
         self._index = {token: i for i, token in enumerate(self.tokens)}
 
     def __len__(self) -> int:
@@ -79,3 +84,34 @@ def batches(
         ids = token_ids[index]
         used = int((ids != PAD_INDEX).sum(dim=1).max())
         yield ids[:, :used], None if labels is None else labels[index]
+
+
+# GloVe word vectors (Stanford, trained on Wikipedia and news; 400,000 words, 100 numbers each). Git-ignored. Download:
+#   set GENSIM_DATA_DIR=ml_training\vectors
+#   backend\.venv\Scripts\python -c "import gensim.downloader as api; api.load('glove-wiki-gigaword-100')"
+VECTORS_FILE = Path(__file__).resolve().parents[1] / "vectors" / "glove-wiki-gigaword-100" / "glove-wiki-gigaword-100.gz"
+
+
+@lru_cache(maxsize=1)
+def load_word_vectors(path: Path = VECTORS_FILE):
+    """The GloVe vectors as gensim KeyedVectors (word -> numpy array). Loaded once per run: it takes about 30 s."""
+    if not path.exists():
+        raise FileNotFoundError(f"{path} is missing. The download command is above VECTORS_FILE in text_data.py.")
+    from gensim.models import KeyedVectors
+    return KeyedVectors.load_word2vec_format(str(path))
+
+
+def pretrained_embeddings(vocabulary: Vocabulary, vectors: Mapping, dim: int, seed: int = 0) -> tuple[torch.Tensor, int]:
+    """A [len(vocabulary), dim] starting point for nn.Embedding, and how many vocabulary words GloVe knew.
+
+    A word GloVe knows starts from its GloVe vector. Any other word ("<num>", "<unk>", rare spellings) starts random,
+    on the same scale as the GloVe vectors, and is learned from our data alone. The padding row is all zeros.
+    """
+    known = [token for token in vocabulary.tokens if token in vectors]
+    scale = float(torch.tensor([list(vectors[t]) for t in known[:2000]]).std()) if known else 0.1
+    matrix = torch.randn(len(vocabulary), dim, generator=torch.Generator().manual_seed(seed)) * scale
+    for i, token in enumerate(vocabulary.tokens):
+        if token in vectors:
+            matrix[i] = torch.tensor(list(vectors[token]), dtype=torch.float32)
+    matrix[PAD_INDEX] = 0
+    return matrix, len(known)
