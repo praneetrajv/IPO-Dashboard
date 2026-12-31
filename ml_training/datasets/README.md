@@ -53,7 +53,30 @@ relying on a few of them (pricing pressure, no firm contracts), so the type was 
 
 ### What is in it
 
-426 risks from five RHPs (2026-12-17). The owner has checked 20 rows (2026-12-28): the 21 marked unsure, except bls-polymers-10, where both were unsure. 16 of the 20 have a label.
+1276 risks from 15 RHPs, 973 of them labelled.
+
+- **First five** (2026-12-17): BLS Polymers, Carlsberg India, Jio Platforms, Lenskart, Oravel (OYO). 426 risks.
+  The owner has checked 20 rows (2026-12-28): the 21 marked unsure, except bls-polymers-10, where both were
+  unsure. 16 of the 20 have a label.
+- **Ten more** (2026-12-31), RHPs downloaded from sebi.gov.in and saved in `documents/raw/sebi/`: Atomberg
+  Technologies, Oswal Cables, Shriram Food Industry, Sagar Defence Engineering, APPL Containers, Gujarat Victory
+  Forgings, Social Worth Technologies (a lender), Supreet Chemicals, UJIN Pharma, Krishna Buildspace. 850 risks,
+  all labelled by Claude with the rules above, **none checked by a person**. 78 rows note "unsure" with the
+  other label they could have. They are the ones to review first.
+
+Patterns that repeat across the ten new RHPs, labelled the same way each time:
+
+- Directors with no listed-company experience → `promoter_related`, as in bls-polymers-40.
+- "Becoming a listed company strains our resources" → `operational`, noted unsure.
+- Order book may not become revenue → `customer`, noted unsure.
+- Revenue concentrated in a few states or one region → `operational`.
+- Behind listed peers on key measures → `competition`, noted unsure.
+- Loans from promoters that are repayable on demand → `promoter_related`, noted unsure (could be `financial`).
+- Foreign borrowing limited by Indian law → `legal_regulatory`. Foreign investors limited by law → empty
+  (about the shares).
+- Distribution networks, third-party logistics and e-commerce marketplaces used to sell → `supply_chain`.
+- Social Worth is a lender, so loan defaults, provisioning and asset-liability mismatch are `financial`.
+  Those are its main business risks, so about a quarter of its labels are `financial`.
 
 ### Test set: Jio Platforms (50 labelled risks)
 
@@ -69,21 +92,27 @@ Conventions to revisit (consistent across all five RHPs today, but debatable): d
 differences are `financial` (dividends and Ind AS could be "about the shares", left empty); power and fuel supply
 is `operational` (could be `supply_chain`).
 
-| label | BLS Polymers | Carlsberg India | Jio Platforms | Lenskart | Oravel (OYO) | total |
-|---|---|---|---|---|---|---|
-| operational | 19 | 14 | 9 | 27 | 19 | 88 |
-| legal_regulatory | 13 | 15 | 11 | 12 | 22 | 73 |
-| financial | 17 | 9 | 11 | 10 | 15 | 62 |
-| industry | 8 | 7 | 4 | 8 | 7 | 34 |
-| promoter_related | 11 | 3 | 6 | 2 | 6 | 28 |
-| technology | 1 | 1 | 5 | 2 | 10 | 19 |
-| supply_chain | 3 | 6 | 2 | 3 | 1 | 15 |
-| customer | 5 | 2 | 1 | 2 | 4 | 14 |
-| competition | 1 | 1 | 1 | 2 | 1 | 6 |
-| *(empty)* | 14 | 18 | 15 | 20 | 20 | 87 |
+| label | first five RHPs | ten new RHPs | total |
+|---|---|---|---|
+| operational | 88 | 175 | 263 |
+| financial | 62 | 131 | 193 |
+| legal_regulatory | 73 | 104 | 177 |
+| industry | 34 | 63 | 97 |
+| promoter_related | 28 | 59 | 87 |
+| supply_chain | 15 | 32 | 47 |
+| customer | 14 | 32 | 46 |
+| technology | 19 | 24 | 43 |
+| competition | 6 | 14 | 20 |
+| *(empty)* | 87 | 216 | 303 |
+| **rows** | 426 | 850 | 1276 |
 
-`competition`, `customer`, `supply_chain` and `technology` are still below 30. Companies print only one or two
-competition risks each, so more RHPs alone will not fill that category quickly.
+Only `competition` is still below 30. Companies print only one or two competition risks each, so more RHPs alone
+fill it slowly.
+
+The baseline was rerun on 2026-12-31 (leave one company out, 973 labelled risks). Macro F1 went from 0.80 to
+**0.83**. On the first five companies alone it gets about 288 of 339 right, up from 278. The weakest category is
+still `customer` (F1 0.60). The new labels all come from one labeller, which makes them consistent and easier to
+copy, so part of the gain may come from that. A human-checked test set is still needed.
 
 ### Splitting (important)
 

@@ -3,6 +3,8 @@ as explanations.
 
 Run from the repo root (prints the score next to the baseline's):
     backend/.venv/Scripts/python ml_training/risk_classifier/neural.py
+Watch every epoch (training loss and the macro F1 of a validation company that is not trained on):
+    backend/.venv/Scripts/python ml_training/risk_classifier/neural.py --watch
 Check your work, one step at a time:
     backend/.venv/Scripts/python -m pytest ml_training -rs
 
@@ -61,8 +63,13 @@ class RiskClassifier(nn.Module):
 def train_model(
     model: nn.Module, token_ids: torch.Tensor, labels: torch.Tensor, weights: torch.Tensor | None = None,
     epochs: int = 30, learning_rate: float = 1e-3, batch_size: int = 16,
+    validation: tuple[torch.Tensor, torch.Tensor] | None = None,
 ) -> list[float]:
     """Train the model in place. Return the average loss of each epoch (one pass over all examples).
+
+    validation: optional (token ids, labels) of examples the model does not train on. If given, every epoch prints
+    the training loss and the validation macro F1. Never pass the test company here: choosing epochs or settings
+    from its score would leak the test set into training (see predict_held_out).
 
     TODO 2. The training loop:
       - loss function: nn.CrossEntropyLoss(weight=weights). The weights do what class_weight="balanced" did.
@@ -75,9 +82,9 @@ def train_model(
     """
     loss_function = nn.CrossEntropyLoss(weight=weights)
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
-    model.train()
     history = []
     for epoch in range(epochs):
+        model.train()  # inside the loop: predict() below switches to eval mode, so switch back every epoch
         total, count = 0.0, 0
         for batch_ids, batch_labels in batches(token_ids, labels, batch_size, shuffle=True, seed=epoch):
             optimizer.zero_grad()
@@ -87,6 +94,11 @@ def train_model(
             total += loss.item() * len(batch_labels)
             count += len(batch_labels)
         history.append(total / count)
+        if validation is not None:
+            validation_ids, validation_labels = validation
+            score = macro_f1(validation_labels.tolist(), predict(model, validation_ids))
+            print(f"  epoch {epoch + 1:02d}/{epochs:02d} | train loss {history[-1]:.3f} | "
+                  f"validation macro F1 {score:.2f}", flush=True)
     return history
 
 
@@ -107,27 +119,52 @@ def predict(model: nn.Module, token_ids: torch.Tensor, batch_size: int = 64) -> 
     return predicted
 
 
-def predict_held_out(examples: list[Example]) -> tuple[list[str], list[str]]:
-    """Same test as the baseline: train on four companies, predict the fifth. Everything is rebuilt every round."""
+def validation_company(companies: list[str], test_company: str) -> str:
+    """The company after the test company in sorted order: a different one each round, and never the test company."""
+    ordered = sorted(companies)
+    return ordered[(ordered.index(test_company) + 1) % len(ordered)]
+
+
+def predict_held_out(examples: list[Example], watch: bool = False) -> tuple[list[str], list[str]]:
+    """Same test as the baseline: train on all companies but one, predict that one. Everything is rebuilt every round.
+
+    watch=True also holds out one *training* company as a validation set and prints its score every epoch, so you
+    can see when the model starts to overfit. The model then trains on one company fewer, so the final score is a
+    little different from a normal run. The test company is still predicted only once, at the end.
+    """
+    companies = sorted({e.company for e in examples})
     true, predicted = [], []
     for company, train, test in leave_one_company_out(examples):
+        validation = []
+        if watch:
+            held = validation_company(companies, company)
+            validation = [e for e in train if e.company == held]
+            train = [e for e in train if e.company != held]
+            print(f"{company} (validating on {held}):", flush=True)
         torch.manual_seed(SEED)  # the same starting weights every run, so results can be compared
         vocabulary = Vocabulary([e.text for e in train])
         train_ids = encode_texts(vocabulary, [e.text for e in train]).to(DEVICE)
         train_labels = encode_labels([e.label for e in train]).to(DEVICE)
+        validation_data = None
+        if validation:
+            validation_data = (encode_texts(vocabulary, [e.text for e in validation]).to(DEVICE),
+                               encode_labels([e.label for e in validation]))
         model = RiskClassifier(len(vocabulary), len(LABELS)).to(DEVICE)
-        losses = train_model(model, train_ids, train_labels, class_weights(train_labels), **TRAINING)
+        losses = train_model(model, train_ids, train_labels, class_weights(train_labels), **TRAINING,
+                             validation=validation_data)
         guesses = predict(model, encode_texts(vocabulary, [e.text for e in test]).to(DEVICE))
         true += [e.label for e in test]
         predicted += [LABELS[i] for i in guesses]
-        print(f"{company}: {len(vocabulary)} words known, loss {losses[0]:.2f} -> {losses[-1]:.2f}")
+        print(f"{company}: {len(vocabulary)} words known, loss {losses[0]:.2f} -> {losses[-1]:.2f}", flush=True)
     return true, predicted
 
 
 def main() -> None:
-    print(f"Training on {DEVICE}")
-    true, predicted = predict_held_out(load_examples())
-    print(f"{len(true)} risks, macro F1 {macro_f1(true, predicted):.2f} (baseline: 0.80)")
+    import sys
+    watch = "--watch" in sys.argv
+    print(f"Training on {DEVICE}" + (", printing every epoch" if watch else ""), flush=True)
+    true, predicted = predict_held_out(load_examples(), watch=watch)
+    print(f"{len(true)} risks, macro F1 {macro_f1(true, predicted):.2f} (baseline: 0.83)")
 
 
 if __name__ == "__main__":

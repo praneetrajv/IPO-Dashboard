@@ -60,3 +60,22 @@ def test_step_3_trained_model_predicts_the_easy_examples():
     assert predicted == LABELS.tolist()
     assert all(isinstance(i, int) for i in predicted)
     assert all(torch.equal(a, b) for a, b in zip(before, model.parameters())), "predict must not change the model"
+
+
+@needs_step
+def test_step_2_validation_prints_every_epoch_and_keeps_training(capsys):
+    model = new_model()
+    losses = neural.train_model(model, IDS, LABELS, epochs=5, learning_rate=0.01, batch_size=8,
+                                validation=(IDS[:4], LABELS[:4]))
+    lines = [line for line in capsys.readouterr().out.splitlines() if "epoch" in line]
+    assert len(losses) == 5 and len(lines) == 5
+    assert "05/05" in lines[-1] and "validation macro F1" in lines[-1]
+    # predict() switched the model to eval mode after each epoch; the next epoch must switch it back.
+    model.eval()
+    neural.train_model(model, IDS, LABELS, epochs=1, learning_rate=0.01, batch_size=8)
+    assert model.training, "train_model must call model.train() at the start of every epoch"
+
+
+def test_validation_company_is_never_the_test_company():
+    companies = ["A", "B", "C"]
+    assert [neural.validation_company(companies, c) for c in companies] == ["B", "C", "A"]

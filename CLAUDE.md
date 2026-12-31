@@ -32,13 +32,14 @@ The owner is building this project to **learn the ML/AI parts** and to put it on
 - [x] Sprint 3: financial analysis. PAT margin, PAT growth, ROE and current ratio match the auditor-certified KPIs in
   the BLS RHP (printed p. 143). Not built, because the inputs are not extracted yet: P/E, P/B, EV/EBITDA (issue
   price), payable days (trade payables), promoter shareholding changes.
-- [ ] Sprint 4: custom ML models (owner writes them). **Next.** Risk factors of five RHPs are labelled (counts and open
-  questions in `ml_training/datasets/README.md`). The baseline in `ml_training/risk_classifier/baseline.py` has three TODOs
-  for the owner
-  (done: macro F1 0.80). The PyTorch BiLSTM in `ml_training/risk_classifier/neural.py` was written by Claude at the
-  owner's request: macro F1 0.44, because it memorises the training companies. Improving it is the next step;
-  `ml_training/tests` checks each part. Remaining before training: the owner reviews the unsure rows and a
-  test set, and more examples of the rare categories.
+- [ ] Sprint 4: custom ML models (owner writes them). **Next.** Risk factors of 15 RHPs are labelled: 973 labelled
+  risks, 850 of them from ten RHPs added on 2026-12-31 and labelled by Claude, unchecked (counts and open questions in
+  `ml_training/datasets/README.md`). The owner's baseline in `ml_training/risk_classifier/baseline.py` scores macro
+  F1 0.83 (0.80 on five RHPs). The PyTorch BiLSTM in `ml_training/risk_classifier/neural.py` was written by Claude
+  at the owner's request: macro F1 0.64 (0.44 on five RHPs). It still memorises the training data (training loss
+  falls to about 0.05). `neural.py --watch` prints each epoch's loss and the macro F1 of a validation company.
+  Improving the BiLSTM is the next step; `ml_training/tests` checks each part. Still needed: a test set checked by
+  a person, review of the 78 new unsure rows, and more `competition` examples (20).
 
 Update this checklist when a sprint's deliverable works.
 

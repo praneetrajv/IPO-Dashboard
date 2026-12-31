@@ -22,6 +22,7 @@ HEADER_FOOTER = 50  # points at the top and bottom of a page where a bare number
 PARAGRAPH_GAP = 1.6  # a step larger than this many font sizes starts a new paragraph
 _BARE_NUMBER = re.compile(r"^\d{1,3}\.$")
 _NUMBERED = re.compile(r"^(\d{1,3})\.(?!\d)\s*(.+)$")  # not "17.51%"
+_END = re.compile(r"(?m)^\s*(SECTION\s+[IVX]+\b.*INTRODUCTION|THE (ISSUE|OFFER))\s*$")
 
 
 def read_lines(pdf: fitz.Document, first_page: int, last_page: int) -> list[dict]:
@@ -42,7 +43,8 @@ def read_lines(pdf: fitz.Document, first_page: int, last_page: int) -> list[dict
                             "y": y,
                             "x": line["bbox"][0],
                             "size": round(spans[0]["size"], 1),
-                            "bold": all(s["flags"] & BOLD for s in spans),
+                            # Mostly bold: a heading may hold one character, such as ₹, in a regular font.
+                            "bold": _bold_share(spans) >= 0.8,
                             "text": text,
                         }
                     )
@@ -58,6 +60,11 @@ def read_lines(pdf: fitz.Document, first_page: int, last_page: int) -> list[dict
     return lines
 
 
+def _bold_share(spans: list[dict]) -> float:
+    total = sum(len(s["text"].strip()) for s in spans)
+    return sum(len(s["text"].strip()) for s in spans if s["flags"] & BOLD) / total if total else 0.0
+
+
 def printed_page_number(page: fitz.Page) -> str:
     footer = fitz.Rect(0, page.rect.height - HEADER_FOOTER, page.rect.width, page.rect.height)
     numbers = re.findall(r"(?m)^\s*(\d+)\s*$", page.get_text(clip=footer, sort=True))
@@ -66,18 +73,31 @@ def printed_page_number(page: fitz.Page) -> str:
 
 def find_section(pdf: fitz.Document) -> tuple[int, int]:
     """First and last page of the Risk Factors section, from where risk 1 and the next section start."""
-    start = end = None
-    for index in range(len(pdf)):
-        text = pdf[index].get_text()
-        if start is None and re.search(r"RISK FACTORS", text) and re.search(r"(?m)^\s*1\.\s", text):
-            if any(line["bold"] and line["text"].startswith("1.") for line in read_lines(pdf, index, index)):
-                start = index
-        elif start is not None and re.search(r"(?m)^\s*(SECTION\s+[IVX]+\b.*INTRODUCTION|THE (ISSUE|OFFER))\s*$", text):
-            end = index
+    start = None
+    for index in range(1, len(pdf)):
+        # The title can be on the page before risk 1, above an introduction.
+        titled = re.search(r"RISK FACTORS", pdf[index - 1].get_text() + pdf[index].get_text())
+        if titled and any(line["bold"] and line["text"].startswith("1.") for line in read_lines(pdf, index, index)):
+            start = index
             break
     if start is None:
         sys.exit("Could not find the first risk factor; pass --first-page and --last-page")
+    end = next((i for i in range(start + 1, len(pdf)) if _END.search(pdf[i].get_text())), None)
     return start, end if end is not None else min(start + 80, len(pdf) - 1)
+
+
+def _first_paragraph(lines: list[dict], i: int, size: float) -> tuple[list[str], int]:
+    body = []
+    while i < len(lines) and not lines[i]["bold"] and lines[i]["size"] == size:
+        if body:
+            same_page = lines[i]["page"] == lines[i - 1]["page"]
+            if same_page and lines[i]["y"] - lines[i - 1]["y"] > PARAGRAPH_GAP * size:
+                break
+            if not same_page and body[-1].endswith((".", ":")):
+                break
+        body.append(lines[i]["text"])
+        i += 1
+    return body, i
 
 
 def extract(lines: list[dict]) -> list[dict]:
@@ -109,16 +129,7 @@ def extract(lines: list[dict]) -> list[dict]:
         ):
             heading.append(lines[i]["text"])
             i += 1
-        body = []
-        while i < len(lines) and not lines[i]["bold"] and lines[i]["size"] == size:
-            if body:
-                same_page = lines[i]["page"] == lines[i - 1]["page"]
-                if same_page and lines[i]["y"] - lines[i - 1]["y"] > PARAGRAPH_GAP * size:
-                    break
-                if not same_page and body[-1].endswith((".", ":")):
-                    break
-            body.append(lines[i]["text"])
-            i += 1
+        body, i = _first_paragraph(lines, i, size)
         risks.append({"number": len(risks) + 1, "page": start["page"], "heading": " ".join(heading), "body": " ".join(body)})
     return risks
 
