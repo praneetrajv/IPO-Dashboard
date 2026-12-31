@@ -1,4 +1,4 @@
-"""Checks for the owner's neural classifier. A step that is not written yet is skipped."""
+"""Checks for the neural classifier, one step at a time. A step that is not written yet is skipped."""
 import pytest
 
 torch = pytest.importorskip("torch")

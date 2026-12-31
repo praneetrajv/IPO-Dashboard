@@ -35,8 +35,9 @@ The owner is building this project to **learn the ML/AI parts** and to put it on
 - [ ] Sprint 4: custom ML models (owner writes them). **Next.** Risk factors of five RHPs are labelled (counts and open
   questions in `ml_training/datasets/README.md`). The baseline in `ml_training/risk_classifier/baseline.py` has three TODOs
   for the owner
-  (done: macro F1 0.80). The PyTorch model in `ml_training/risk_classifier/neural.py` has three TODOs for the owner;
-  `ml_training/tests` checks each step. Remaining before training: the owner reviews the unsure rows and a
+  (done: macro F1 0.80). The PyTorch BiLSTM in `ml_training/risk_classifier/neural.py` was written by Claude at the
+  owner's request: macro F1 0.44, because it memorises the training companies. Improving it is the next step;
+  `ml_training/tests` checks each part. Remaining before training: the owner reviews the unsure rows and a
   test set, and more examples of the rare categories.
 
 Update this checklist when a sprint's deliverable works.

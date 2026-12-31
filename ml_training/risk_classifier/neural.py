@@ -1,4 +1,5 @@
-"""Neural risk classifier in PyTorch. The owner writes the three TODOs.
+"""Neural risk classifier in PyTorch. Written by Claude at the owner's request (2026-12-31); the TODO notes are kept
+as explanations.
 
 Run from the repo root (prints the score next to the baseline's):
     backend/.venv/Scripts/python ml_training/risk_classifier/neural.py
@@ -39,11 +40,22 @@ class RiskClassifier(nn.Module):
 
     def __init__(self, vocab_size: int, num_labels: int, embedding_dim: int = 64, hidden_dim: int = 64):
         super().__init__()
-        raise NotImplementedError("TODO 1: RiskClassifier.__init__")
+        self.embedding = nn.Embedding(vocab_size, embedding_dim, padding_idx=PAD_INDEX)
+        self.lstm = nn.LSTM(embedding_dim, hidden_dim, batch_first=True, bidirectional=True)
+        self.output = nn.Linear(2 * hidden_dim, num_labels)  # 2x: one half per reading direction
 
     def forward(self, token_ids: torch.Tensor) -> torch.Tensor:
         """token_ids: [batch, length], 0 = padding. Returns [batch, num_labels]."""
-        raise NotImplementedError("TODO 1: RiskClassifier.forward")
+        is_word = token_ids != PAD_INDEX  # [batch, length]
+        lengths = is_word.sum(dim=1).clamp(min=1)  # [batch]
+        vectors = self.embedding(token_ids)  # [batch, length, embedding_dim]
+        # Packing tells the LSTM where each text ends, so the backward direction starts on the last real word.
+        packed = nn.utils.rnn.pack_padded_sequence(vectors, lengths.cpu(), batch_first=True, enforce_sorted=False)
+        states, _ = self.lstm(packed)
+        states, _ = nn.utils.rnn.pad_packed_sequence(states, batch_first=True, total_length=token_ids.shape[1])
+        # Average over real words only: padding positions are multiplied by 0 and not counted.
+        pooled = (states * is_word.unsqueeze(-1)).sum(dim=1) / lengths.unsqueeze(-1)  # [batch, 2 * hidden_dim]
+        return self.output(pooled)  # [batch, num_labels]
 
 
 def train_model(
@@ -61,7 +73,21 @@ def train_model(
       - add up the loss (loss.item()) to report the epoch's average
     The model and the tensors are already on the same device (CPU or GPU). Do not move them here.
     """
-    raise NotImplementedError("TODO 2: train_model")
+    loss_function = nn.CrossEntropyLoss(weight=weights)
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
+    model.train()
+    history = []
+    for epoch in range(epochs):
+        total, count = 0.0, 0
+        for batch_ids, batch_labels in batches(token_ids, labels, batch_size, shuffle=True, seed=epoch):
+            optimizer.zero_grad()
+            loss = loss_function(model(batch_ids), batch_labels)
+            loss.backward()
+            optimizer.step()
+            total += loss.item() * len(batch_labels)
+            count += len(batch_labels)
+        history.append(total / count)
+    return history
 
 
 def predict(model: nn.Module, token_ids: torch.Tensor, batch_size: int = 64) -> list[int]:
@@ -73,7 +99,12 @@ def predict(model: nn.Module, token_ids: torch.Tensor, batch_size: int = 64) -> 
         batches(token_ids, batch_size=batch_size), take the label with the highest score (argmax over dim 1)
       - return plain Python ints (.tolist())
     """
-    raise NotImplementedError("TODO 3: predict")
+    model.eval()
+    predicted = []
+    with torch.no_grad():
+        for batch_ids, _ in batches(token_ids, batch_size=batch_size):
+            predicted += model(batch_ids).argmax(dim=1).tolist()
+    return predicted
 
 
 def predict_held_out(examples: list[Example]) -> tuple[list[str], list[str]]:
