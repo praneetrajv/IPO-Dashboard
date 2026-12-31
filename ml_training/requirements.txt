@@ -1,2 +1,5 @@
 # Installed into backend/.venv on top of backend/requirements.txt, because the backend will run the trained models.
 scikit-learn==1.8.*
+# PyTorch with NVIDIA GPU support (CUDA 12.8). Install it separately, because it comes from PyTorch's own index:
+#   backend/.venv/Scripts/python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
+# Without an NVIDIA GPU, plain `pip install torch` gives the smaller CPU-only build. The code runs on either.
