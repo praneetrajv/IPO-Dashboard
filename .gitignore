@@ -35,3 +35,5 @@ Thumbs.db
 
 # Word vectors (GloVe), downloaded with gensim
 ml_training/vectors/
+# Hugging Face models (DistilBERT, FinBERT), downloaded by transformer.py
+ml_training/models/

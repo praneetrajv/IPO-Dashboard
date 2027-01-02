@@ -5,3 +5,5 @@ scikit-learn==1.8.*
 # Without an NVIDIA GPU, plain `pip install torch` gives the smaller CPU-only build. The code runs on either.
 # Reads the GloVe word vectors (ml_training/vectors/, git-ignored; download command in risk_classifier/text_data.py).
 gensim==4.4.*
+# Fine-tunes pretrained transformers (risk_classifier/transformer.py). Models download into ml_training/models/ (git-ignored).
+transformers==4.57.*

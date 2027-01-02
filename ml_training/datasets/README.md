@@ -62,7 +62,8 @@ relying on a few of them (pricing pressure, no firm contracts), so the type was 
   Technologies, Oswal Cables, Shriram Food Industry, Sagar Defence Engineering, APPL Containers, Gujarat Victory
   Forgings, Social Worth Technologies (a lender), Supreet Chemicals, UJIN Pharma, Krishna Buildspace. 850 risks,
   all labelled by Claude with the rules above, **none checked by a person**. 78 rows note "unsure" with the
-  other label they could have. They are the ones to review first.
+  other label they could have. They are the ones to review first. On 2026-12-31 the owner said the labels are
+  fine and kept them as they are, without going through the rows one by one. So `label_source` stays `claude`.
 
 Patterns that repeat across the ten new RHPs, labelled the same way each time:
 
@@ -124,12 +125,35 @@ copy, so part of the gain may come from that. A human-checked test set is still 
 | same, word vectors start from GloVe (100 dimensions) and keep learning | **0.72** |
 | same, GloVe vectors frozen | 0.65 |
 | same as 0.72, plus every word GloVe knows in the vocabulary | 0.72 |
+| DistilBERT (pretrained transformer, 66M parameters), fine-tuned, early stopping | **0.84** |
+| FinBERT (BERT further trained on financial text, 110M parameters; non-commercial licence), same setup | **0.84** |
 
 Each line is one run with one random seed, so differences of 0.01–0.02 mean nothing. Dropout and weight decay
 stopped the memorising (final training loss about 0.1–0.4, before about 0.02) but did not raise the score. GloVe
 helped most: about 97% of our words have a GloVe vector. Frozen GloVe keeps the everyday meaning of words like
 "promoter" and "offer", so it did worse than letting the vectors adapt to RHP language. The BiLSTM trains on 13
-companies per round, because one is held out for early stopping; the baseline trains on 14.
+companies per round, because one is held out for early stopping; the baseline trains on 14. DistilBERT ties
+the baseline (0.84 against 0.83 is within the noise) while training on one company fewer: it already knows how
+English sentences work, so it needs few examples. Its best epoch was 4 or 5 of 6 in most rounds.
+
+F1 by category, baseline against FinBERT (2027-01-02). DistilBERT was run before the report by category existed.
+
+| label | baseline | FinBERT |
+|---|---|---|
+| customer | 0.60 | **0.80** |
+| competition | 0.83 | 0.81 |
+| financial | 0.92 | 0.92 |
+| industry | 0.83 | 0.81 |
+| legal_regulatory | 0.89 | 0.89 |
+| operational | 0.82 | 0.81 |
+| promoter_related | 0.93 | 0.92 |
+| supply_chain | 0.83 | 0.75 |
+| technology | 0.80 | 0.85 |
+
+The overall scores are equal, but the errors differ. FinBERT handles `customer`, the baseline's weakest category,
+far better: customer risks are phrased in many ways, and matching words is not enough. It is weaker on
+`supply_chain`, which it confuses with `operational`. The baseline and a transformer could be combined (for
+example, averaging their probabilities), which often helps when errors differ.
 
 ### Splitting (important)
 
