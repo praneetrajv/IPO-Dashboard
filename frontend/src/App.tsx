@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Checklist from './components/Checklist'
 import IpoProceeds from './components/IpoProceeds'
+import RiskFactors from './components/RiskFactors'
 import { apiGet, type DbHealth, type DocumentSummary } from './services/api'
 
 function StatusDot({ label, ok }: { label: string; ok: boolean | undefined }) {
@@ -33,6 +34,7 @@ function Company({ documentId }: { documentId: number }) {
     <>
       <IpoProceeds documentId={documentId} appliedPrice={price} onApplyPrice={setPrice} />
       <Checklist documentId={documentId} appliedPrice={price} />
+      <RiskFactors documentId={documentId} />
     </>
   )
 }

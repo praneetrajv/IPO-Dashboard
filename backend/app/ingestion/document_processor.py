@@ -16,6 +16,7 @@ from app.ingestion import ocr
 from app.ingestion.pdf_parser import detect_printed_page_label, extract_text, page_has_images
 from app.ingestion.table_extractor import EXTRACTOR_NAME, extract_tables
 from app.offer.extractor import extract_offer
+from app.risks.extractor import extract_risks
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,7 @@ def extract_page(page: fitz.Page) -> DocumentPage:
 
 def _extract_facts(db: Session, document: Document, pdf: fitz.Document) -> None:
     """Text and tables stay usable if one of these fails, so a failure is logged, not raised."""
-    for extract in (extract_financials, extract_offer):
+    for extract in (extract_financials, extract_offer, extract_risks):
         try:
             with db.begin_nested():
                 extract(db, document, pdf)

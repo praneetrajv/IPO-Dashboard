@@ -4,6 +4,8 @@ owner's request (2026-12-31).
 Run from the repo root (downloads the model into ml_training/models/, git-ignored, the first time):
     backend/.venv/Scripts/python ml_training/risk_classifier/transformer.py
     backend/.venv/Scripts/python ml_training/risk_classifier/transformer.py --model=ProsusAI/finbert --watch
+Train the model the backend uses, on all risks, and save it in ml_training/models/risk_classifier/:
+    backend/.venv/Scripts/python ml_training/risk_classifier/transformer.py --save
 A stopped run resumes at the next company (finished rounds are saved in ml_training/models/results/). --fresh
 starts over.
 
@@ -17,12 +19,13 @@ early stopping, and macro F1 over all predictions.
 """
 import json
 import sys
+from datetime import date
 from pathlib import Path
 
 import torch
 from baseline import macro_f1
 from neural import validation_company
-from risk_data import LABELS, Example, leave_one_company_out, load_examples
+from risk_data import LABELS, LABELS_WITH_GENERAL, Example, leave_one_company_out, load_examples
 from text_data import class_weights, encode_labels
 from torch import nn
 
@@ -33,6 +36,9 @@ CACHE_DIR = Path(__file__).resolve().parents[1] / "models" / "huggingface"
 # Each finished round is saved here, so a run that stops (sleep, battery, Ctrl+C) resumes at the next company.
 # Git-ignored with the models. Rounds saved with other settings are not reused. --fresh starts over.
 RESULTS_DIR = Path(__file__).resolve().parents[1] / "models" / "results"
+# The model the backend uses (--save). Git-ignored; the backend reads it from RISK_MODEL_DIR in .env.
+FINAL_DIR = Path(__file__).resolve().parents[1] / "models" / "risk_classifier"
+FINAL_EPOCHS = 5  # the best epoch in most leave-one-company-out rounds was 4 or 5 of 6
 # Usual fine-tuning settings: a learning rate about 30x lower than the BiLSTM's, a few epochs, warm-up.
 # max_length 256 word pieces covers the heading and first paragraph of nearly every risk.
 TRAINING = {
@@ -41,14 +47,15 @@ TRAINING = {
 }
 
 
-def load_pretrained(model_name: str = MODEL_NAME):
+def load_pretrained(model_name: str = MODEL_NAME, labels: list[str] = LABELS):
     """The tokenizer and the pretrained network with a new, untrained last layer for our labels."""
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     from transformers.utils import logging
     logging.set_verbosity_error()  # hides the expected notice that the new last layer is untrained
     tokenizer = AutoTokenizer.from_pretrained(model_name, cache_dir=CACHE_DIR)
     model = AutoModelForSequenceClassification.from_pretrained(
-        model_name, num_labels=len(LABELS), cache_dir=CACHE_DIR,
+        model_name, num_labels=len(labels), cache_dir=CACHE_DIR,
+        id2label=dict(enumerate(labels)), label2id={label: i for i, label in enumerate(labels)},
         ignore_mismatched_sizes=True,  # FinBERT already has a 3-label head (sentiment): replace it with ours
     )
     return tokenizer, model
@@ -74,13 +81,18 @@ def _scores(model, tokenizer, texts: list[str], max_length: int) -> torch.Tensor
         return model(**inputs).logits.float()
 
 
-def predict(model, tokenizer, texts: list[str], batch_size: int = 32, max_length: int = 256) -> list[int]:
+def predict_probabilities(model, tokenizer, texts: list[str], batch_size: int = 32, max_length: int = 256) -> torch.Tensor:
+    """[len(texts), num_labels]: the model's probability for each label (softmax of the raw scores)."""
     model.eval()
-    predicted = []
+    parts = []
     with torch.no_grad():
         for batch, _ in text_batches(texts, batch_size=batch_size):
-            predicted += _scores(model, tokenizer, batch, max_length).argmax(dim=1).tolist()
-    return predicted
+            parts.append(_scores(model, tokenizer, batch, max_length).softmax(dim=1).cpu())
+    return torch.cat(parts) if parts else torch.empty(0, model.config.num_labels)
+
+
+def predict(model, tokenizer, texts: list[str], batch_size: int = 32, max_length: int = 256) -> list[int]:
+    return predict_probabilities(model, tokenizer, texts, batch_size, max_length).argmax(dim=1).tolist()
 
 
 def train_model(
@@ -178,14 +190,17 @@ def predict_held_out(
             **TRAINING, validation=([e.text for e in validation], [LABELS.index(e.label) for e in validation]),
             verbose=watch,
         )
-        guesses = predict(model, tokenizer, [e.text for e in test], max_length=TRAINING["max_length"])
-        round_true, round_predicted = [e.label for e in test], [LABELS[i] for i in guesses]
+        probabilities = predict_probabilities(model, tokenizer, [e.text for e in test], max_length=TRAINING["max_length"])
+        round_true, round_predicted = [e.label for e in test], [LABELS[i] for i in probabilities.argmax(dim=1).tolist()]
         true += round_true
         predicted += round_predicted
         RESULTS_DIR.mkdir(parents=True, exist_ok=True)
         with results_file.open("a", encoding="utf8") as f:
             f.write(json.dumps({"company": company, "settings": settings, "ids": ids, "true": round_true,
-                                "predicted": round_predicted, "best_epoch": model.best_epoch}) + "\n")
+                                "predicted": round_predicted, "best_epoch": model.best_epoch,
+                                # in LABELS order; ensemble.py averages them with the baseline's
+                                "probabilities": [[round(p, 5) for p in row] for row in probabilities.tolist()]})
+                    + "\n")
         print(f"{company}: loss {losses[0]:.2f} -> {losses[-1]:.2f}, best epoch {model.best_epoch} of {len(losses)} "
               f"on {held}", flush=True)
         del model
@@ -193,8 +208,40 @@ def predict_held_out(
     return true, predicted
 
 
+def train_final(model_name: str = MODEL_NAME, output: Path = FINAL_DIR) -> Path:
+    """Train on every risk, including the rows about the shares and the offer (label "general"), and save it.
+
+    There is no held-out company here, so this model has no score of its own: its expected quality is the
+    leave-one-company-out score of the same setup. Saved with its labels and a note of how it was made.
+    """
+    examples = load_examples(include_general=True)
+    labels = encode_labels([e.label for e in examples], LABELS_WITH_GENERAL)
+    torch.manual_seed(SEED)
+    tokenizer, model = load_pretrained(model_name, LABELS_WITH_GENERAL)
+    model.to(DEVICE)
+    settings = {**TRAINING, "epochs": FINAL_EPOCHS, "patience": None}
+    losses = train_model(model, tokenizer, [e.text for e in examples], labels.tolist(),
+                         class_weights(labels, len(LABELS_WITH_GENERAL)).to(DEVICE), **settings)
+    output.mkdir(parents=True, exist_ok=True)
+    model.save_pretrained(output)
+    tokenizer.save_pretrained(output)
+    counts = {label: sum(e.label == label for e in examples) for label in LABELS_WITH_GENERAL}
+    (output / "training.json").write_text(json.dumps({
+        "base_model": model_name, "labels": LABELS_WITH_GENERAL, "trained_on": str(date.today()),
+        "risks": len(examples), "companies": len({e.company for e in examples}), "label_counts": counts,
+        "settings": settings, "losses": [round(x, 4) for x in losses],
+        "expected_macro_f1": "0.84 on the nine business labels, leaving one company out (dataset README)",
+        "labels_made_by": "Claude; accepted by the owner without a row-by-row review",
+    }, indent=2), encoding="utf8")
+    print(f"Saved to {output} (loss {losses[0]:.2f} -> {losses[-1]:.2f})")
+    return output
+
+
 def main() -> None:
     model_name = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--model=")), MODEL_NAME)
+    if "--save" in sys.argv:
+        train_final(model_name)
+        return
     watch = "--watch" in sys.argv
     print(f"Fine-tuning {model_name} on {DEVICE}", flush=True)
     true, predicted = predict_held_out(load_examples(), model_name=model_name, watch=watch,

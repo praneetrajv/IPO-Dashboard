@@ -197,6 +197,24 @@ class OfferDetails(Base):
     )
 
 
+class RiskFactor(Base):
+    """One numbered risk from the "Risk Factors" section, with the category the risk classifier gave it."""
+
+    __tablename__ = "risk_factors"
+    __table_args__ = (UniqueConstraint("document_id", "number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int] = mapped_column(Integer)  # as printed: "14." -> 14
+    heading: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)  # heading plus first paragraph: what the classifier reads
+    source_page_index: Mapped[int] = mapped_column(Integer)
+    # None when no classifier was available. "general" = about the shares, the offer or a general disclaimer.
+    category: Mapped[str | None] = mapped_column(String(32))
+    confidence: Mapped[float | None] = mapped_column(Float)  # the model's probability for that category, 0-1
+    classifier: Mapped[str | None] = mapped_column(String(128))  # which model, e.g. "distilbert-base-uncased 2027-01-02"
+
+
 class OfferUse(Base):
     """One planned use of the fresh issue money, from "Objects of the Offer"."""
 

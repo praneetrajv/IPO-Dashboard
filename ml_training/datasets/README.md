@@ -79,6 +79,15 @@ Patterns that repeat across the ten new RHPs, labelled the same way each time:
 - Social Worth is a lender, so loan defaults, provisioning and asset-liability mismatch are `financial`.
   Those are its main business risks, so about a quarter of its labels are `financial`.
 
+### Your own test set (the labelling tool)
+
+Every label so far is Claude's, so every score measures how well a model copies Claude. To get a real test, label one
+company yourself with `ml_training/scripts/label_test_set.py` (run it without arguments for the steps). It shows the
+risks in a shuffled order without Claude's label, saves each answer in `human_labels.csv` at once (stop and resume any
+time), and `--compare` then reports how often you agree with Claude (with Cohen's kappa) and how the baseline,
+DistilBERT and FinBERT score against your labels. `--apply` copies your labels into this file as `human`, after a
+backup. Pick a company with all nine categories; about an hour for 80 risks.
+
 ### Test set: Jio Platforms (50 labelled risks)
 
 The owner asked Claude to finish the check (2026-12-28), so the test set is **not checked by a person**. Claude
@@ -127,6 +136,7 @@ copy, so part of the gain may come from that. A human-checked test set is still 
 | same as 0.72, plus every word GloVe knows in the vocabulary | 0.72 |
 | DistilBERT (pretrained transformer, 66M parameters), fine-tuned, early stopping | **0.84** |
 | FinBERT (BERT further trained on financial text, 110M parameters; non-commercial licence), same setup | **0.84** |
+| average of the baseline's and DistilBERT's probabilities, half each (`ensemble.py`) | **0.84** (0.844) |
 
 Each line is one run with one random seed, so differences of 0.01–0.02 mean nothing. Dropout and weight decay
 stopped the memorising (final training loss about 0.1–0.4, before about 0.02) but did not raise the score. GloVe
@@ -136,24 +146,29 @@ companies per round, because one is held out for early stopping; the baseline tr
 the baseline (0.84 against 0.83 is within the noise) while training on one company fewer: it already knows how
 English sentences work, so it needs few examples. Its best epoch was 4 or 5 of 6 in most rounds.
 
-F1 by category, baseline against FinBERT (2027-01-02). DistilBERT was run before the report by category existed.
+F1 by category (2027-01-02):
 
-| label | baseline | FinBERT |
-|---|---|---|
-| customer | 0.60 | **0.80** |
-| competition | 0.83 | 0.81 |
-| financial | 0.92 | 0.92 |
-| industry | 0.83 | 0.81 |
-| legal_regulatory | 0.89 | 0.89 |
-| operational | 0.82 | 0.81 |
-| promoter_related | 0.93 | 0.92 |
-| supply_chain | 0.83 | 0.75 |
-| technology | 0.80 | 0.85 |
+| label | baseline | FinBERT | DistilBERT | average of baseline and DistilBERT |
+|---|---|---|---|---|
+| customer | 0.60 | **0.80** | 0.74 | 0.73 |
+| competition | 0.83 | 0.81 | 0.78 | 0.78 |
+| financial | 0.92 | 0.92 | 0.95 | 0.94 |
+| industry | 0.83 | 0.81 | 0.80 | 0.81 |
+| legal_regulatory | 0.89 | 0.89 | 0.92 | 0.93 |
+| operational | 0.82 | 0.81 | 0.81 | 0.83 |
+| promoter_related | 0.93 | 0.92 | 0.93 | 0.93 |
+| supply_chain | 0.83 | 0.75 | 0.76 | 0.81 |
+| technology | 0.80 | 0.85 | 0.83 | 0.84 |
 
 The overall scores are equal, but the errors differ. FinBERT handles `customer`, the baseline's weakest category,
 far better: customer risks are phrased in many ways, and matching words is not enough. It is weaker on
-`supply_chain`, which it confuses with `operational`. The baseline and a transformer could be combined (for
-example, averaging their probabilities), which often helps when errors differ.
+`supply_chain`, which it confuses with `operational`.
+
+Averaging the baseline's and DistilBERT's probabilities (`ensemble.py`, 2027-01-02) gives macro F1 0.844 against
+0.836 for DistilBERT alone and 0.828 for the baseline, and accuracy 0.87 against 0.86. It keeps most of DistilBERT's
+gain on `customer` and most of the baseline's lead on `supply_chain`. The two models agree on 87% of the risks. The
+gain is within the noise of one run. The weight was fixed at one half in advance; 0.2 would have scored 0.855, but
+choosing it after seeing the test scores would tune on the test companies. The dashboard uses DistilBERT alone.
 
 ### Splitting (important)
 

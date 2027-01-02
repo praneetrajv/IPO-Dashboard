@@ -57,13 +57,13 @@ def encode_texts(vocabulary: Vocabulary, texts: list[str]) -> torch.Tensor:
     return ids
 
 
-def encode_labels(labels: list[str]) -> torch.Tensor:
-    return torch.tensor([LABELS.index(label) for label in labels], dtype=torch.long)
+def encode_labels(labels: list[str], label_names: list[str] = LABELS) -> torch.Tensor:
+    return torch.tensor([label_names.index(label) for label in labels], dtype=torch.long)
 
 
-def class_weights(labels: torch.Tensor) -> torch.Tensor:
+def class_weights(labels: torch.Tensor, num_labels: int = len(LABELS)) -> torch.Tensor:
     """Like class_weight="balanced": a label seen half as often counts twice as much. 0 for labels never seen."""
-    counts = torch.bincount(labels.cpu(), minlength=len(LABELS)).float()
+    counts = torch.bincount(labels.cpu(), minlength=num_labels).float()
     present = (counts > 0).sum()
     weights = torch.where(counts > 0, len(labels) / (present * counts.clamp(min=1)), torch.zeros_like(counts))
     return weights.to(labels.device)

@@ -41,8 +41,13 @@ The owner is building this project to **learn the ML/AI parts** and to put it on
   `ml_training/models/results/`, so a stopped run resumes. Models and word
   vectors are downloaded into the git-ignored `ml_training/models/` and `ml_training/vectors/`. FinBERT is licensed
   CC BY-NC-SA (non-commercial), so it is used for comparison only; DistilBERT (Apache 2.0) is the default.
+  The risk types are shown in the dashboard ("Risk factors by type").
   `ml_training/tests` checks each part. Still needed before quoting scores: a test company whose labels a person
-  has checked. Not built: the anomaly detector, and connecting a trained classifier to the backend.
+  has checked. Averaging the baseline's and DistilBERT's probabilities (`ensemble.py`) gives 0.844, within the noise.
+  Anomaly detector (`ml_training/anomaly_detector/`, written by Claude at the owner's request): robust z-scores,
+  Isolation Forest and a PyTorch autoencoder on 22 company-years from 11 RHPs. It mostly finds unusually *good*
+  companies and misses planted warning signs, so it is not connected to the dashboard; its README says why and what
+  to try next. Labelling tool for the owner's own test set: `ml_training/scripts/label_test_set.py`.
 
 Update this checklist when a sprint's deliverable works.
 
@@ -115,6 +120,19 @@ existed). Code in `app/offer/`.
   only ever comes from the user; it is not stored, and every amount that depends on it has `source: "calculated"`.
 - Fresh issue money goes to the company. Offer for sale money goes to the selling shareholders. The page states this as
   a fact and does not rate it.
+
+## Risk factors by type
+
+`GET /documents/{id}/risks` and `POST /documents/{id}/risks/extract`. Code in `app/risks/`.
+
+- `parser.py` finds the numbered risks (bold "14. ..." headings) and keeps the heading plus the first paragraph. The
+  dataset script `ml_training/scripts/extract_risk_factors.py` imports it, so the app reads risks exactly as the
+  training data was built. Check both if you change it: all 1,276 dataset texts must still come out identical.
+- `classifier.py` loads the DistilBERT saved by `transformer.py --save` (`RISK_MODEL_DIR`, git-ignored) on first use.
+  Without the folder or PyTorch, risks are stored without a category and the API says why; nothing else breaks.
+- The saved model has a tenth class, `general` (about the shares, the offer or a disclaimer), so it does not force
+  those risks into a business category. The dashboard shows them apart.
+- Categories come from a model and can be wrong: the dashboard says so and never turns counts into a score.
 
 ## IPO checklist
 

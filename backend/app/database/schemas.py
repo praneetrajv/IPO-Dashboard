@@ -203,3 +203,28 @@ class ChecklistItemOut(BaseModel):
     rule: str
     page_number: int | None
     printed_page_label: str | None
+
+
+class RiskOut(BaseModel):
+    number: int
+    heading: str
+    text: str
+    page_number: int  # 1-based physical page
+    printed_page_label: str | None
+    confidence: float | None  # the classifier's probability for the category, 0-1
+
+
+class RiskCategoryOut(BaseModel):
+    category: str  # a risk type, or "general" (about the shares, the offer or a general disclaimer)
+    count: int
+    risks: list[RiskOut]
+
+
+class RiskFactorsOut(BaseModel):
+    document_id: int
+    total: int
+    classified: bool  # False: risks are listed without categories, see reason
+    classifier: str | None  # the model that gave the categories
+    reason: str | None
+    categories: list[RiskCategoryOut]  # business categories by count, then "general"; empty when not classified
+    unclassified: list[RiskOut]

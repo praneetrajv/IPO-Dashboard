@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # Full path to tesseract.exe if it is not on PATH, e.g. C:/Program Files/Tesseract-OCR/tesseract.exe
     tesseract_cmd: str | None = None
 
+    # Risk classifier: the fine-tuned model saved by `ml_training/risk_classifier/transformer.py --save`. If the folder
+    # or PyTorch is missing, risk factors are still extracted and shown, without a category.
+    risk_model_dir: Path = REPO_ROOT / "ml_training" / "models" / "risk_classifier"
+    risk_model_device: str = "auto"  # auto (GPU if there is one), cpu or cuda
+
 
 @lru_cache
 def get_settings() -> Settings:

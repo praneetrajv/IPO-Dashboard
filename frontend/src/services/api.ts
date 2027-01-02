@@ -66,3 +66,21 @@ export type Offer = {
   reason: string | null
   slices: ProceedsSlice[]
 }
+
+export type Risk = {
+  number: number
+  heading: string
+  text: string
+  page_number: number
+  printed_page_label: string | null
+  confidence: number | null
+}
+
+export type RiskFactors = {
+  total: number
+  classified: boolean
+  classifier: string | null
+  reason: string | null
+  categories: { category: string; count: number; risks: Risk[] }[]
+  unclassified: Risk[]
+}
